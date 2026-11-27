@@ -1,0 +1,107 @@
+from fastapi import APIRouter, Depends
+
+from app.api.routes import (
+    admin_dashboard,
+    admin_settings,
+    assistant,
+    admin_staff,
+    auth,
+    food_cost,
+    health,
+    ingredient_categories,
+    ingredients,
+    inventory,
+    kitchen,
+    purchase_orders,
+    restaurant_config,
+    recipes,
+    units,
+    waste,
+)
+from app.core.auth import require_internal_user
+
+api_router = APIRouter()
+internal_dependencies = [Depends(require_internal_user)]
+api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+api_router.include_router(health.router, tags=["health"])
+api_router.include_router(
+    admin_dashboard.router,
+    prefix="/admin/dashboard",
+    tags=["admin-dashboard"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    admin_staff.router,
+    prefix="/admin/staff",
+    tags=["admin-staff"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    admin_settings.router,
+    prefix="/admin/settings",
+    tags=["admin-settings"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    units.router,
+    prefix="/units",
+    tags=["units"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    ingredient_categories.router,
+    prefix="/ingredient-categories",
+    tags=["ingredient-categories"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    ingredients.router,
+    prefix="/ingredients",
+    tags=["ingredients"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    inventory.router,
+    prefix="/inventory",
+    tags=["inventory"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    kitchen.router,
+    prefix="/kitchen",
+    tags=["kitchen"],
+)
+api_router.include_router(
+    purchase_orders.router,
+    prefix="/purchase-orders",
+    tags=["purchase-orders"],
+)
+api_router.include_router(
+    restaurant_config.router,
+    prefix="/restaurant-config",
+    tags=["restaurant-config"],
+)
+api_router.include_router(
+    recipes.router,
+    prefix="/recipes",
+    tags=["recipes"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    waste.router,
+    prefix="/waste-records",
+    tags=["waste"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    food_cost.router,
+    prefix="/food-cost",
+    tags=["food-cost"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    assistant.router,
+    prefix="/assistant",
+    tags=["assistant"],
+    dependencies=internal_dependencies,
+)

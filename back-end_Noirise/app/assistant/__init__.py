@@ -1,0 +1,2 @@
+"""Noirise operational assistant module."""
+
