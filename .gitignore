@@ -56,6 +56,15 @@ AGENTS.md
 .agents/
 .codex/
 
+# Internal project notes and non-runtime design material
+front-end_Noirise/README.md
+back-end_Noirise/README.md
+front-end_Noirise/plan.md
+foundation/design/
+foundation/docs/
+foundation/packages/README.md
+foundation/**/skills/
+
 # Development recordings and non-runtime skill material
 **/video-coding/
 **/recordings/
