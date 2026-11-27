@@ -1,0 +1,1503 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+
+:root {
+  --kds-bg: #f3f6f9; /* Đồng bộ nền xám sáng thanh thoát như Quản lý kho & Admin */
+  --kds-bg-top: #ffffff; /* Thanh topbar trắng sứ sạch sẽ */
+  --kds-panel: #ffffff; /* Thân phiếu trắng sứ sạch sẽ */
+  --kds-panel-alt: #f8fafc; /* Nền phụ dịu */
+  --kds-header: #ffee58; /* Đầu phiếu vàng bơ mềm mại (Butter Yellow) */
+  --kds-header-border: #fde047;
+  --kds-header-text: #0f172a; /* Chữ tiêu đề bàn đen than chì rõ nét */
+  --kds-primary: #5865e8;
+  --kds-primary-hover: #4856dc;
+  --kds-primary-soft: #edf0ff;
+  --kds-new: #5865e8; /* Badge NEW xanh tím */
+  --kds-priority: #ea580c; /* Badge GẤP cam ấm */
+  --kds-text: #17181d; /* Chữ nội dung than chì chuẩn */
+  --kds-text-strong: #0f172a; /* Chữ nhấn mạnh đen sắc nét */
+  --kds-text-muted: #64748b; /* Chữ phụ */
+  --kds-border: #dde4ee; /* Đường viền đồng bộ với kho & admin */
+  --kds-white: #ffffff;
+  --kds-success: #10b981; /* Đã in / hoàn tất */
+  --kds-danger: #dc2626; /* Quá hạn / khẩn cấp */
+  --kds-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  --kds-shadow-hover: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.kds-app.dark-theme {
+  --kds-bg: #0f172a;
+  --kds-bg-top: #1e293b;
+  --kds-panel: #1e293b;
+  --kds-panel-alt: #0f172a;
+  --kds-header: #b45309;
+  --kds-header-border: #d97706;
+  --kds-header-text: #ffffff;
+  --kds-primary: #a7b0ff;
+  --kds-primary-hover: #818cf8;
+  --kds-primary-soft: #1e293b;
+  --kds-new: #818cf8;
+  --kds-text: #cbd5e1;
+  --kds-text-strong: #f8fafc;
+  --kds-text-muted: #94a3b8;
+  --kds-border: #334155;
+  --kds-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --kds-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--kds-bg);
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: var(--kds-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  user-select: none;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* ==========================================================================
+   APP SHELL (KIOSK 100VW x 100VH)
+   ========================================================================== */
+.kds-app {
+  width: 100vw;
+  height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--kds-bg);
+  overflow: hidden;
+  position: relative;
+}
+
+/* ==========================================================================
+   1. UNIFIED HEADER (Khối Header liền mạch gồm Topbar + Dải lọc món)
+   ========================================================================== */
+.kds-header-unified {
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+}
+
+.kds-topbar {
+  height: 60px;
+  flex: 0 0 60px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--kds-border);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  gap: 16px;
+}
+
+.kds-topbar-left {
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding-left:55px;
+}
+
+.kds-header-logo {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  align-self: center;
+  object-fit: contain;
+}
+
+.kds-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kds-brand-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--kds-primary, #5865e8);
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+
+.kds-brand-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.kds-brand-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--kds-text-strong);
+  letter-spacing: -0.2px;
+}
+
+.kds-brand-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--kds-text-muted);
+}
+
+/* Screen Tabs (Order vs Lịch sử bếp) - Vuông vức, chia 2 ô, không bọc radius, số dạng text thuần */
+.kds-nav-tabs {
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  background: transparent;
+  padding: 0;
+  border: none;
+  border-left: 1px solid var(--kds-border);
+  border-radius: 0;
+  gap: 0;
+}
+
+.kds-nav-tab {
+  height: 100%;
+  min-width: 120px;
+  padding: 0 18px;
+  border: none;
+  border-right: 1px solid var(--kds-border);
+  background: transparent;
+  color: var(--kds-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.15s ease;
+}
+
+.kds-nav-tab:hover {
+  background: rgba(88, 101, 232, 0.05);
+}
+
+.kds-nav-tab.active {
+  background: #ffffff;
+  color: var(--kds-primary, #5865e8);
+  box-shadow: inset 0 -2px 0 var(--kds-primary, #5865e8);
+}
+
+/* Số trên tab: CHỈ LÀ TEXT THUẦN, KHÔNG BỌC KHUNG */
+.kds-nav-tab .tab-count {
+  font-size: 13px;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+.kds-nav-tab.active .tab-count {
+  color: #ef4444;
+}
+
+/* Center Search */
+.kds-topbar-center {
+  flex: 1;
+  max-width: 320px;
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+
+.kds-search-input {
+  width: 100%;
+  height: 36px;
+  background: #f8fafc;
+  border: 1px solid var(--kds-border);
+  border-radius: 8px;
+  padding: 0 12px 0 34px;
+  font-size: 13.5px;
+  color: var(--kds-text-strong);
+  outline: none;
+  transition: all 0.15s;
+}
+
+.kds-search-input:focus {
+  background: #ffffff;
+  border-color: var(--kds-border);
+  box-shadow: none;
+}
+
+.kds-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--kds-text-muted);
+  pointer-events: none;
+}
+
+/* Topbar Right - Đồng bộ vuông vức với các tab bên trái */
+.kds-topbar-right {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+}
+
+/* Các ô tab vuông vức bên phải (Trạm bếp, Chế độ tối) */
+.kds-topbar-tab {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  background: transparent;
+  color: #0f172a; /* Màu than chì đậm rõ nét, không bị xám mờ */
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.kds-topbar-tab:hover {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+/* Dropdown trạm bếp - Cố định kích thước chuẩn, không co giãn khi đổi tên trạm */
+.kds-station-wrapper {
+  position: relative;
+  height: 40px;
+  width: 170px;
+  flex: 0 0 170px;
+}
+
+.kds-station-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  outline: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  transition: all 0.15s ease;
+  user-select: none;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.kds-station-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kds-station-btn:hover {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.kds-station-btn.open {
+  background: #ffffff;
+}
+
+.kds-station-arrow {
+  transition: transform 0.2s ease;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.kds-station-arrow.open {
+  transform: rotate(180deg);
+  color: var(--kds-primary, #5865e8);
+}
+
+.kds-dropdown-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+}
+
+.kds-station-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  width: 100%;
+  min-width: 100%;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  padding: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+}
+
+.kds-station-item {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: none;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 0;
+  background: transparent;
+  color: #1e293b;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.kds-station-item:last-child {
+  border-bottom: none;
+}
+
+.kds-station-item:hover {
+  background: #f8fafc;
+}
+
+.kds-station-item.active {
+  background: #edf0ff;
+  color: var(--kds-primary, #5865e8);
+  font-weight: 600;
+}
+
+.kds-station-select {
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  outline: none;
+  height: 100%;
+  text-align: center;
+}
+
+.kds-darkmode-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #0f172a;
+  font-weight: 600;
+  padding: 0 12px;
+}
+
+.kds-darkmode-tab input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.kds-darkmode-slider {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+  background-color: #cbd5e1;
+  border-radius: 20px;
+  transition: 0.2s;
+  flex-shrink: 0;
+}
+
+.kds-darkmode-slider:before {
+  position: absolute;
+  content: "";
+  height: 14px;
+  width: 14px;
+  left: 2px;
+  bottom: 2px;
+  background-color: white;
+  border-radius: 50%;
+  transition: 0.2s;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.kds-darkmode-tab input:checked + .kds-darkmode-slider {
+  background-color: var(--kds-primary, #5865e8);
+}
+
+.kds-darkmode-tab input:checked + .kds-darkmode-slider:before {
+  transform: translateX(14px);
+}
+
+.kds-icon-btn {
+  height: 40px;
+  width: 40px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: transparent;
+  color: var(--kds-text-strong);
+  display: grid;
+  place-items: center;
+  transition: all 0.15s;
+  cursor: pointer;
+}
+
+.kds-icon-btn:hover {
+  background: #fee2e2;
+  color: var(--kds-danger);
+}
+
+.kds-app.dark-theme .kds-topbar-tab,
+.kds-app.dark-theme .kds-nav-tabs,
+.kds-app.dark-theme .kds-icon-btn {
+  border-left-color: #334155;
+}
+
+.kds-app.dark-theme .kds-nav-tab {
+  border-right-color: #334155;
+  color: #cbd5e1;
+}
+
+.kds-app.dark-theme .kds-nav-tab.active {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.kds-app.dark-theme .kds-topbar-tab {
+  color: #cbd5e1;
+}
+
+.kds-app.dark-theme .kds-topbar-tab:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.kds-app.dark-theme .kds-station-select option {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.kds-app.dark-theme .kds-station-btn {
+  color: #cbd5e1;
+  border-left-color: #334155;
+}
+
+.kds-app.dark-theme .kds-station-btn:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.kds-app.dark-theme .kds-station-btn.open {
+  background: #1e293b;
+}
+
+.kds-app.dark-theme .kds-station-menu {
+  background: #1e293b;
+  border-color: #334155;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+
+.kds-app.dark-theme .kds-station-item {
+  color: #e2e8f0;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.kds-app.dark-theme .kds-station-item:hover {
+  background: #334155;
+}
+
+.kds-app.dark-theme .kds-station-item.active {
+  background: rgba(2, 132, 199, 0.25);
+  color: #38bdf8;
+}
+
+.kds-app.dark-theme .kds-icon-btn {
+  color: #cbd5e1;
+}
+
+/* ==========================================================================
+   2. CATEGORY / DISH FILTER ROW (~50px)
+   ========================================================================== */
+.kds-filters {
+  min-height: 44px;
+  flex: 0 0 44px;
+  border-bottom: none;
+  display: flex;
+  align-items: center;
+  padding: 4px 16px;
+  gap: 12px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  background: transparent;
+}
+
+.kds-stat-text {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 8px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.kds-stat-text strong {
+  font-weight: 700;
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.kds-filter-chip {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.kds-filter-chip:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.kds-filter-chip.active {
+  background: var(--kds-primary, #5865e8);
+  color: #ffffff;
+  border-color: var(--kds-primary, #5865e8);
+  box-shadow: 0 2px 6px rgba(88, 101, 232, 0.25);
+}
+
+/* Số trên chip: TEXT THUẦN, KHÔNG BỌC KHUNG */
+.kds-filter-chip .chip-count-text {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--kds-primary, #5865e8);
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+.kds-filter-chip.active .chip-count-text {
+  color: #ffffff;
+}
+
+.kds-app.dark-theme .kds-stat-text {
+  color: #94a3b8;
+}
+
+.kds-app.dark-theme .kds-stat-text strong {
+  color: #f8fafc;
+}
+
+.kds-app.dark-theme .kds-filter-chip {
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.kds-app.dark-theme .kds-filter-chip:hover {
+  background: #334155;
+}
+
+.kds-app.dark-theme .kds-filter-chip.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.kds-app.dark-theme .kds-filter-chip .chip-count-text {
+  color: #38bdf8;
+  background: transparent;
+}
+
+.kds-app.dark-theme .kds-filter-chip.active .chip-count-text {
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   3. TICKET BOARD (GRID RESPONSIVE 6/4/3 COLUMNS)
+   ========================================================================== */
+.kds-board {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+.kds-board-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+
+.kds-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+/* Empty State */
+.kds-board-empty {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 100px 24px;
+  background: transparent;
+  border: none;
+  text-align: center;
+  color: var(--kds-primary, #5865e8);
+}
+
+.kds-board-empty h3 {
+  font-size: 16px;
+  margin: 14px 0 6px 0;
+  font-weight: 700;
+  color: var(--kds-text-strong);
+  text-shadow: none;
+}
+
+.kds-board-empty p {
+  font-size: 13.5px;
+  margin: 0;
+  font-weight: 500;
+  color: #475569;
+  text-shadow: none;
+}
+
+.kds-app.dark-theme .kds-board-empty {
+  color: #38bdf8;
+}
+
+.kds-app.dark-theme .kds-board-empty p {
+  color: var(--kds-text-muted);
+}
+
+/* ==========================================================================
+   4. KITCHEN TICKET CARD (Foodyoow KDS Identity)
+   ========================================================================== */
+.kds-ticket {
+  background: var(--kds-panel);
+  border: 1px solid var(--kds-border);
+  border-radius: 8px;
+  box-shadow: var(--kds-shadow);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+  overflow: visible;
+  height: auto;
+  min-height: 0;
+}
+
+.kds-ticket:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--kds-shadow-hover);
+}
+
+/* Ticket Top Status Badge */
+.kds-ticket-badge {
+  position: absolute;
+  top: -11px;
+  left: 10px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--kds-new);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-shadow: 0 2px 5px rgba(2, 132, 199, 0.25);
+  z-index: 5;
+}
+
+.kds-ticket.urgent .kds-ticket-badge,
+.kds-ticket-badge.urgent {
+  background: var(--kds-priority);
+}
+
+.kds-ticket-badge.printed {
+  background: var(--kds-success);
+}
+
+/* Ticket Header Vàng */
+.kds-ticket-head {
+  background: var(--kds-header);
+  border-bottom: 1px solid var(--kds-header-border);
+  border-radius: 7px 7px 0 0;
+  padding: 10px 12px 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--kds-header-text);
+  position: relative;
+}
+
+.kds-ticket-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.kds-ticket-table {
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--kds-header-text);
+  letter-spacing: -0.2px;
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.kds-ticket-head-time {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--kds-header-text);
+  opacity: 0.8;
+}
+
+.kds-ticket-head-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.kds-ticket-no {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--kds-header-text);
+  letter-spacing: 0.2px;
+}
+
+/* Ticket Body (Danh sách món ăn thân nền trắng) */
+.kds-ticket-body {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #ffffff;
+}
+
+.kds-ticket-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px dashed #e2e8f0;
+  transition: opacity 0.15s ease;
+}
+
+.kds-ticket-item:last-child {
+  border-bottom: none;
+}
+
+/* Cột trái: Tên món */
+.kds-ticket-name-wrap {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.kds-ticket-name-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kds-ticket-name {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--kds-text-strong);
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+
+.kds-ticket-modifier {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #b91c1c;
+  margin-top: 2px;
+}
+
+/* Cột giữa: Số lượng thuần */
+.kds-ticket-qty-col {
+  width: 32px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.kds-ticket-qty-num {
+  font-weight: 600;
+  font-size: 14.5px;
+  color: #0f172a;
+  display: inline-block;
+}
+
+/* Cột phải: Text Ra món thanh thoát, màu dark */
+.kds-ticket-action-col {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.kds-btn-serve-item {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  color: #0f172a; /* Color dark theo yêu cầu */
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.kds-btn-serve-item:hover {
+  color: #334155;
+  text-decoration: underline;
+}
+
+.kds-btn-serve-item.served {
+  background: transparent;
+  border: none;
+  color: #16a34a;
+}
+
+/* Ticket Note */
+.kds-ticket-note {
+  background: #fefce8;
+  border-left: 3px solid #eab308;
+  padding: 4px 8px;
+  border-radius: 0 4px 4px 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #854d0e;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Ticket Footer Actions */
+.kds-ticket-footer {
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-top: 1px solid var(--kds-border);
+  border-radius: 0 0 7px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kds-ticket-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kds-ticket-wait-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.kds-ticket-wait-time.late {
+  color: var(--kds-danger);
+  font-weight: 700;
+}
+
+.kds-ticket-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kds-ticket-action-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--kds-text-strong);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: all 0.12s;
+  cursor: pointer;
+}
+
+.kds-ticket-action-btn.icon-only {
+  width: 32px;
+  padding: 0;
+}
+
+.kds-ticket-action-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.kds-ticket-action-btn.main-action {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+}
+
+.kds-ticket-action-btn.main-action:hover {
+  background: #0369a1;
+}
+
+.kds-ticket-action-btn.main-action.ready {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+
+.kds-ticket-action-btn.main-action.printed {
+  background: var(--kds-success);
+  border-color: var(--kds-success);
+}
+
+.kds-ticket-action-btn.unprint {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.kds-ticket-action-btn.unprint:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+/* Dark Theme Overrides for Ticket Card */
+.kds-app.dark-theme .kds-topbar-tab,
+.kds-app.dark-theme .kds-station-select,
+.kds-app.dark-theme .kds-darkmode-tab {
+  color: #f8fafc;
+}
+
+.kds-app.dark-theme .kds-ticket-body {
+  background: #1e293b;
+}
+
+.kds-app.dark-theme .kds-ticket-item {
+  border-bottom-color: #334155;
+}
+
+.kds-app.dark-theme .kds-ticket-qty-num {
+  color: #f8fafc;
+}
+
+.kds-app.dark-theme .kds-btn-serve-item {
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+}
+
+.kds-app.dark-theme .kds-btn-serve-item:hover {
+  color: #ffffff;
+}
+
+.kds-app.dark-theme .kds-btn-serve-item.served {
+  background: transparent;
+  border: none;
+  color: #4ade80;
+}
+
+.kds-app.dark-theme .kds-ticket-footer {
+  background: #0f172a;
+  border-top-color: #334155;
+}
+
+.kds-app.dark-theme .kds-ticket-wait-time {
+  color: #94a3b8;
+}
+
+.kds-app.dark-theme .kds-ticket-action-btn {
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+.kds-app.dark-theme .kds-ticket-action-btn:hover {
+  background: #334155;
+}
+
+.kds-app.dark-theme .kds-ticket-action-btn.unprint {
+  background: #334155;
+  color: #f1f5f9;
+  border-color: #475569;
+}
+
+/* ==========================================================================
+   5. DETAIL MODAL (TOUCH-READY FOR KITCHEN)
+   ========================================================================== */
+.kds-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(13, 53, 85, 0.6);
+  backdrop-filter: blur(4px);
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.kds-modal-card {
+  width: 100%;
+  max-width: 540px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: 90vh;
+}
+
+.kds-modal-head {
+  background: var(--kds-header);
+  border-bottom: 2px solid var(--kds-header-border);
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kds-modal-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--kds-text-strong);
+  margin: 0;
+}
+
+.kds-modal-sub {
+  font-size: 13px;
+  font-weight: 700;
+  color: #6a6200;
+  margin: 2px 0 0 0;
+}
+
+.kds-modal-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  background: rgba(255, 255, 255, 0.7);
+  display: grid;
+  place-items: center;
+  color: var(--kds-text-strong);
+}
+
+.kds-modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.kds-modal-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  background: var(--kds-panel-alt);
+  border: 1px solid var(--kds-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.kds-modal-meta-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.kds-modal-meta-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--kds-text-muted);
+  text-transform: uppercase;
+}
+
+.kds-modal-meta-val {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--kds-text-strong);
+  margin-top: 2px;
+}
+
+.kds-modal-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kds-modal-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #f8fafd;
+  border: 1px solid #e1e9f1;
+  border-radius: 8px;
+}
+
+.kds-modal-foot {
+  padding: 14px 20px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.kds-btn-secondary {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.kds-btn-primary {
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 8px;
+  border: none;
+  background: var(--kds-primary, #5865e8);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   6. LOGIN SCREEN
+   ========================================================================== */
+.kds-login-shell {
+  min-height: 100vh;
+  width: 100vw;
+  background: var(--kds-bg);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.kds-login-box {
+  width: 100%;
+  max-width: 420px;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(12, 68, 104, 0.22);
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.kds-login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.kds-login-logo-crop {
+  position: relative;
+  display: block;
+  width: 220px;
+  height: 64px;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.kds-login-logo {
+  display: block;
+  position: absolute;
+  top: -13px;
+  left: -57px;
+  width: 330px;
+  height: 89px;
+  max-width: none;
+  object-fit: contain;
+  object-position: left top;
+}
+
+.kds-login-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--kds-text-strong);
+  margin: 0;
+}
+
+.kds-login-sub {
+  font-size: 13px;
+  color: var(--kds-text-muted);
+  margin: 2px 0 0 0;
+}
+
+.kds-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kds-form-field label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--kds-text-strong);
+}
+
+.kds-form-field input {
+  height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid #d5e2ed;
+  border-radius: 8px;
+  font-size: 14.5px;
+  color: var(--kds-text-strong);
+  outline: none;
+}
+
+.kds-form-field input:focus {
+  border-color: #d5e2ed;
+  box-shadow: none;
+}
+
+.kds-login-submit {
+  height: 48px;
+  border-radius: 8px;
+  border: none;
+  background: var(--kds-primary, #5865e8);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+/* ==========================================================================
+   7. THERMAL RECEIPT PRINT STYLES (PHIẾU MÓN BẾP / TIẾP THỰC KẸP ĐĨA)
+   ========================================================================== */
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: 80mm 200mm;
+    margin: 0;
+  }
+
+  html,
+  body {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Ẩn các khối UI màn hình khi in phiếu */
+  .kds-header-unified,
+  .kds-topbar,
+  .kds-filters,
+  .kds-board,
+  .kds-board-empty,
+  .kds-modal-backdrop {
+    display: none !important;
+  }
+
+  /* KHÔNG ẩn .kds-app vì .print-sheet nằm bên trong nó */
+  .kds-app {
+    display: block !important;
+    position: static !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-sheet {
+    display: block !important;
+    visibility: visible !important;
+    width: 100% !important;
+    max-width: 76mm !important;
+    margin: 0 auto !important;
+    padding: 3mm 2mm !important;
+    box-sizing: border-box !important;
+    font-family: Arial, Tahoma, "Segoe UI", sans-serif !important;
+    font-size: 12.5px !important;
+    line-height: 1.35 !important;
+    color: #000000 !important;
+  }
+
+  .print-brand {
+    text-align: center;
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 0.3px;
+  }
+
+  .print-title {
+    text-align: center;
+    font-size: 13.5px;
+    font-weight: bold;
+    margin-top: 3px;
+  }
+
+  .print-meta-grid {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .print-meta-row {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 2px;
+  }
+
+  .print-table-highlight {
+    font-size: 13px;
+    font-weight: bold;
+  }
+
+  .print-divider {
+    border-top: 1px dashed #000000;
+    margin: 5px 0;
+  }
+
+  .print-items-head {
+    display: flex;
+    justify-content: space-between;
+    font-weight: bold;
+    font-size: 12px;
+    padding-bottom: 2px;
+  }
+
+  .print-item-entry {
+    margin-bottom: 3px;
+  }
+
+  .print-item-line {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: normal;
+  }
+
+  .print-item-name {
+    flex: 1;
+    padding-right: 8px;
+  }
+
+  .print-item-qty {
+    font-weight: bold;
+    font-size: 13px;
+    min-width: 20px;
+    text-align: right;
+  }
+
+  .print-item-note {
+    font-size: 11px;
+    font-style: italic;
+    padding-left: 6px;
+    color: #333333;
+  }
+
+  .print-general-note {
+    font-size: 11px;
+    font-style: italic;
+    padding-top: 2px;
+  }
+}
