@@ -5,6 +5,7 @@ export interface AuthUser {
   role: string;
   roleLabel: string;
   permissions?: string[];
+  workspaces?: string[];
   branchId?: string;
   branch?: string;
 }
@@ -64,11 +65,11 @@ interface LoginResponse {
   accessToken: string;
 }
 
-const ACCESS_TOKEN_KEY = "kitchenflow-kds-access-token";
+const ACCESS_TOKEN_KEY = "noirise-access-token";
 const USER_KEY = "kitchenflow-kds-user";
 
 export function getAccessToken() {
-  return localStorage.getItem(ACCESS_TOKEN_KEY);
+  return sessionStorage.getItem(ACCESS_TOKEN_KEY);
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -83,8 +84,9 @@ export function getStoredUser(): AuthUser | null {
 }
 
 function clearSession() {
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  sessionStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  window.dispatchEvent(new Event("noirise:auth-unauthorized"));
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -115,7 +117,7 @@ export async function login(email: string, password: string) {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  localStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
+  sessionStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
   localStorage.setItem(USER_KEY, JSON.stringify(result.user));
   return result.user;
 }

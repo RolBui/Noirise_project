@@ -5,7 +5,7 @@
   "type": "module",
   "workspaces": [
     "front-end_Noirise",
-    "foundation/packages/*"
+    "front-end_Noirise/foundation/packages/*"
   ],
   "scripts": {
     "api:install": "python -m pip install -r back-end_Noirise/requirements.txt",
@@ -20,7 +20,7 @@
     "check:backend": "python -m compileall -q back-end_Noirise/app back-end_Noirise/tests scripts",
     "build": "npm --prefix front-end_Noirise run build",
     "lint": "npm --prefix front-end_Noirise run lint",
-    "check:ui": "node foundation/scripts/check-ui-consistency.mjs",
+    "check:ui": "node front-end_Noirise/foundation/scripts/check-ui-consistency.mjs",
     "check": "npm run lint && npm run check:ui && npm run check:backend && npm run test:backend"
   },
   "dependencies": {

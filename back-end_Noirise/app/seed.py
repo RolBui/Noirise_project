@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.core.auth import hash_password, normalize_email
 from app.core.config import settings
+from app.table_service import default_table_dimensions, ensure_floor_plan
 
 
 ROOT_ADMIN_EMAIL = settings.root_admin_email
@@ -378,15 +379,19 @@ def ensure_demo_dining_layout(db: Session, branch: models.Branch) -> None:
     )
     db.add_all([main_area, bar_area])
     db.flush()
+    ensure_floor_plan(db, main_area)
+    ensure_floor_plan(db, bar_area)
     specs = [
-        (main_area.id, "T01", "Bàn 01", 2, "available", 10),
-        (main_area.id, "T04", "Bàn 04", 4, "occupied", 20),
-        (main_area.id, "T08", "Bàn 08", 3, "reserved", 30),
-        (main_area.id, "T12", "Bàn 12", 6, "occupied", 40),
-        (bar_area.id, "BAR", "Quầy bar", 1, "available", 10),
+        (main_area.id, "T01", "Bàn 01", 2, "available", 10, "rectangle", 100.0, 110.0),
+        (main_area.id, "T04", "Bàn 04", 4, "occupied", 20, "rectangle", 320.0, 110.0),
+        (main_area.id, "T08", "Bàn 08", 3, "reserved", 30, "circle", 560.0, 110.0),
+        (main_area.id, "T12", "Bàn 12", 6, "occupied", 40, "rectangle", 100.0, 320.0),
+        (bar_area.id, "BAR", "Quầy bar", 1, "available", 10, "rectangle", 140.0, 140.0),
     ]
-    db.add_all(
-        [
+    tables = []
+    for area_id, code, name, capacity, status, display_order, shape, pos_x, pos_y in specs:
+        width, height = default_table_dimensions(shape, capacity)
+        tables.append(
             models.DiningTable(
                 branch_id=branch.id,
                 area_id=area_id,
@@ -395,10 +400,16 @@ def ensure_demo_dining_layout(db: Session, branch: models.Branch) -> None:
                 capacity=capacity,
                 status=status,
                 display_order=display_order,
+                shape=shape,
+                position_x=pos_x,
+                position_y=pos_y,
+                width=width,
+                height=height,
+                rotation=0.0,
+                cleaning_required=False,
             )
-            for area_id, code, name, capacity, status, display_order in specs
-        ]
-    )
+        )
+    db.add_all(tables)
 
 
 def seed_demo_data(db: Session, force: bool = False) -> None:

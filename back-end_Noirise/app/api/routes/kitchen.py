@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from hashlib import sha1
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
@@ -15,7 +17,29 @@ from app.core.auth import (
     role_permissions,
 )
 from app.db.session import get_db
+from app.promotion_service import catalog_menu_prices, quote_order, release_order_promotion
 from app.services import get_default_branch, record_pos_sale_consumption
+from app.table_service import (
+    ACTIVE_SESSION_STATUSES,
+    active_table_session,
+    checkout_table_session,
+    default_table_dimensions,
+    ensure_floor_plan,
+    mark_session_paid,
+    mark_table_cleaned,
+    next_auto_table_position,
+    checkin_reserved_table,
+    open_table_session,
+    reserve_table_session,
+    record_table_event,
+    request_session_payment,
+    resume_session_ordering,
+    save_area_layout,
+    serialize_floor_plan,
+    serialize_pos_table,
+    transfer_table_session,
+    update_session_guests,
+)
 
 
 router = APIRouter()
@@ -29,11 +53,17 @@ KITCHEN_ROLES = {
 }
 KITCHEN_MANAGER_ROLES = {"admin", "branch_manager", "kitchen_staff"}
 POS_ROLES = {"admin", "branch_manager", "cashier", "server"}
-POS_SHIFT_MANAGER_ROLES = {"admin", "branch_manager", "cashier"}
+# Cấu hình sơ đồ/khu/bàn là quyền quản trị vận hành, không phải thao tác thu ngân.
+POS_SHIFT_MANAGER_ROLES = {"admin", "branch_manager"}
 
 def context_role(context: AuthenticatedUser) -> str:
     membership = context.restaurant_membership
     return canonical_role(membership.role if membership else context.user.account_type)
+
+
+def utc_iso(value: datetime | None) -> str | None:
+    """Serialize the existing UTC-naive database timestamps unambiguously."""
+    return value.replace(tzinfo=timezone.utc).isoformat() if value else None
 
 
 def context_permissions(context: AuthenticatedUser) -> set[str]:
@@ -81,54 +111,6 @@ def require_pos_shift_manager(context: AuthenticatedUser) -> None:
 
 def context_branch_id(context: AuthenticatedUser, db: Session) -> str:
     return context.branch_id or get_default_branch(db).id
-
-
-def active_table_session(
-    db: Session, table_id: str, branch_id: str
-) -> models.DiningTableSession | None:
-    return db.scalar(
-        select(models.DiningTableSession)
-        .where(
-            models.DiningTableSession.table_id == table_id,
-            models.DiningTableSession.branch_id == branch_id,
-            models.DiningTableSession.status == "open",
-        )
-        .order_by(models.DiningTableSession.opened_at.desc())
-    )
-
-
-def serialize_pos_table(
-    table: models.DiningTable,
-    session: models.DiningTableSession | None = None,
-    order_summary: dict | None = None,
-) -> dict:
-    summary = order_summary or {}
-    return {
-        "id": table.id,
-        "code": table.code,
-        "name": table.name,
-        "capacity": table.capacity,
-        "status": table.status,
-        "area_id": table.area_id,
-        "area_name": table.area.name,
-        "table_type": table.table_type,
-        "service_active": table.service_active,
-        "session": (
-            {
-                "id": session.id,
-                "covers": session.covers,
-                "guest_name": session.guest_name,
-                "guest_phone": session.guest_phone,
-                "server_name": session.server_name,
-                "note": session.note,
-                "opened_at": session.opened_at.isoformat(),
-            }
-            if session
-            else None
-        ),
-        "active_ticket_count": summary.get("ticket_count", 0),
-        "current_total": summary.get("total", 0),
-    }
 
 
 def station_query(branch_id: str):
@@ -190,8 +172,8 @@ def serialize_ticket_item(item: models.KitchenTicketItem) -> dict:
         "station_id": item.station_id,
         "station_code": item.station.code,
         "station_name": item.station.name,
-        "created_at": item.created_at.isoformat(),
-        "updated_at": item.updated_at.isoformat(),
+        "created_at": utc_iso(item.created_at),
+        "updated_at": utc_iso(item.updated_at),
     }
 
 
@@ -215,10 +197,10 @@ def serialize_ticket(ticket: models.KitchenTicket) -> dict:
         "created_by": ticket.created_by,
         "print_status": ticket.print_status,
         "print_count": ticket.print_count,
-        "printed_at": ticket.printed_at.isoformat() if ticket.printed_at else None,
+        "printed_at": utc_iso(ticket.printed_at),
         "last_printed_by": ticket.last_printed_by,
-        "opened_at": ticket.opened_at.isoformat(),
-        "updated_at": ticket.updated_at.isoformat(),
+        "opened_at": utc_iso(ticket.opened_at),
+        "updated_at": utc_iso(ticket.updated_at),
         "elapsed_minutes": elapsed_minutes,
         "items": [serialize_ticket_item(item) for item in items],
     }
@@ -334,6 +316,83 @@ def get_pos_table(
     return table
 
 
+def _slugify_area_code(name: str, existing_codes: set[str]) -> str:
+    ascii_text = (
+        name.replace("đ", "d")
+        .replace("Đ", "d")
+        .lower()
+        .strip()
+    )
+    import unicodedata, re
+
+    normalized = unicodedata.normalize("NFD", ascii_text)
+    normalized = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+    base = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-") or "khu-vuc"
+    base = base[:32]
+    candidate = base
+    suffix = 2
+    while candidate in existing_codes:
+        candidate = f"{base[:28]}-{suffix}"
+        suffix += 1
+    return candidate
+
+
+@router.post("/pos/areas", status_code=201)
+def create_pos_area(
+    payload: schemas.PosDiningAreaCreate,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_shift_manager(context)
+    branch_id = context_branch_id(context, db)
+    name = payload.name.strip()
+    existing_codes = set(
+        db.scalars(
+            select(models.DiningArea.code).where(
+                models.DiningArea.branch_id == branch_id
+            )
+        ).all()
+    )
+    if payload.code:
+        candidate_code = _slugify_area_code(payload.code, set())
+        if candidate_code in existing_codes:
+            raise HTTPException(
+                status_code=409, detail="Dining area code already exists."
+            )
+        code = candidate_code
+    else:
+        code = _slugify_area_code(name, existing_codes)
+
+    max_order = db.scalar(
+        select(func.max(models.DiningArea.display_order)).where(
+            models.DiningArea.branch_id == branch_id
+        )
+    )
+    display_order = (
+        payload.display_order
+        if payload.display_order > 0
+        else (int(max_order or 0) + 10)
+    )
+    area = models.DiningArea(
+        branch_id=branch_id,
+        name=name,
+        code=code,
+        display_order=display_order,
+    )
+    db.add(area)
+    db.flush()
+    plan = ensure_floor_plan(db, branch_id=branch_id, area=area)
+    db.commit()
+    db.refresh(area)
+    return {
+        "id": area.id,
+        "name": area.name,
+        "code": area.code,
+        "display_order": area.display_order,
+        "floor_plan": serialize_floor_plan(plan),
+    }
+
+
 @router.post("/pos/tables/temporary", status_code=201)
 def create_temporary_pos_table(
     payload: schemas.TemporaryDiningTableCreate,
@@ -351,12 +410,25 @@ def create_temporary_pos_table(
     )
     if area is None:
         raise HTTPException(status_code=404, detail="Active dining area not found.")
+    width, height = default_table_dimensions(payload.capacity, payload.shape)
+    pos_x, pos_y = next_auto_table_position(
+        db,
+        branch_id=branch_id,
+        area_id=area.id,
+        width=width,
+        height=height,
+    )
     table = models.DiningTable(
         branch_id=branch_id,
         area_id=area.id,
-        code=f"pos-{models.new_id()}",
+        code=f"t-{models.new_id()[:6]}",
         name=payload.name.strip(),
         capacity=payload.capacity,
+        shape=payload.shape,
+        position_x=pos_x,
+        position_y=pos_y,
+        width=width,
+        height=height,
         status="available",
         table_type=payload.table_type,
         service_active=True,
@@ -376,8 +448,14 @@ def update_pos_table(
     require_pos_shift_manager(context)
     branch_id = context_branch_id(context, db)
     table = get_pos_table(db, table_id, branch_id)
+    active_session = active_table_session(db, table.id, branch_id)
     updates = payload.model_dump(exclude_unset=True)
-    if updates.get("area_id"):
+    if updates.get("area_id") and updates["area_id"] != table.area_id:
+        if active_session is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Không thể đổi khu vực khi bàn đang có khách phục vụ.",
+            )
         area = db.scalar(
             select(models.DiningArea).where(
                 models.DiningArea.id == updates["area_id"],
@@ -387,6 +465,12 @@ def update_pos_table(
         )
         if area is None:
             raise HTTPException(status_code=404, detail="Active dining area not found.")
+    if updates.get("capacity") is not None and active_session is not None:
+        if updates["capacity"] < active_session.covers:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Sức chứa không thể nhỏ hơn số khách đang ngồi ({active_session.covers}).",
+            )
     if updates.get("code"):
         code = "-".join(updates["code"].strip().lower().split())
         existing = db.scalar(
@@ -401,6 +485,12 @@ def update_pos_table(
         updates["code"] = code
     if updates.get("name"):
         updates["name"] = updates["name"].strip()
+    if updates.get("shape") and updates["shape"] != table.shape:
+        w, h = default_table_dimensions(
+            updates.get("capacity") or table.capacity, updates["shape"]
+        )
+        table.width = w
+        table.height = h
     for field, value in updates.items():
         setattr(table, field, value)
     db.add(table)
@@ -500,11 +590,24 @@ def upsert_pos_table_session(
             table_id=table.id,
             **values,
         )
+        db.add(session)
+        db.flush()
+        db.add(
+            models.SessionTable(
+                branch_id=branch_id,
+                session_id=session.id,
+                table_id=table.id,
+                allocated_guests=session.covers,
+            )
+        )
     else:
         for field, value in values.items():
             setattr(session, field, value)
+        session.version += 1
+        db.add(session)
     table.status = "occupied"
-    db.add_all([session, table])
+    table.cleaning_required = False
+    db.add(table)
     db.commit()
     db.refresh(session)
     return serialize_pos_table(get_pos_table(db, table.id, branch_id), session)
@@ -520,14 +623,338 @@ def close_pos_table_session(
     branch_id = context_branch_id(context, db)
     table = get_pos_table(db, table_id, branch_id)
     session = active_table_session(db, table.id, branch_id)
+    now = datetime.utcnow()
     if session:
-        session.status = "closed"
-        session.closed_at = datetime.utcnow()
+        has_order = db.scalar(
+            select(func.count(models.PosOrder.id)).where(
+                models.PosOrder.branch_id == branch_id,
+                models.PosOrder.table_session_id == session.id,
+                models.PosOrder.status != "cancelled",
+            )
+        ) or 0
+        has_ticket = db.scalar(
+            select(func.count(models.KitchenTicket.id)).where(
+                models.KitchenTicket.branch_id == branch_id,
+                models.KitchenTicket.table_session_id == session.id,
+            )
+        ) or 0
+        if has_order or has_ticket:
+            raise HTTPException(
+                status_code=409,
+                detail="Bàn đã có món hoặc hóa đơn. Hãy xử lý thanh toán/trả bàn theo quy trình.",
+            )
+
+        session.status = "cancelled"
+        session.closed_at = now
+        session.version += 1
         db.add(session)
+        for link in db.scalars(
+            select(models.SessionTable).where(
+                models.SessionTable.session_id == session.id,
+                models.SessionTable.released_at.is_(None),
+            )
+        ).all():
+            link.released_at = now
+            db.add(link)
+        record_table_event(
+            db,
+            branch_id=branch_id,
+            session_id=session.id,
+            table_id=table.id,
+            event_type="TABLE_OPEN_CANCELLED",
+            old_data={"status": "open", "guest_count": session.covers},
+            new_data={"status": "available", "reason": "guest_left_without_order"},
+            performed_by=context.user.full_name or context.user.email,
+        )
+    table.cleaning_required = False
     table.status = "available" if table.service_active else "disabled"
     db.add(table)
     db.commit()
     return serialize_pos_table(get_pos_table(db, table.id, branch_id))
+
+
+@router.post("/pos/tables/{table_id}/open")
+def open_pos_table(
+    table_id: str,
+    payload: schemas.TableOpenRequest,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table, session = open_table_session(
+        db,
+        table_id=table_id,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    db.refresh(session)
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id), session)
+
+
+@router.post("/pos/tables/{table_id}/reserve")
+def reserve_pos_table(
+    table_id: str,
+    payload: schemas.TableOpenRequest,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table, session = reserve_table_session(
+        db,
+        table_id=table_id,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    db.refresh(session)
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id), session)
+
+
+@router.post("/pos/tables/{table_id}/checkin")
+def checkin_pos_table(
+    table_id: str,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table, session = checkin_reserved_table(
+        db,
+        table_id=table_id,
+        branch_id=branch_id,
+        actor=actor,
+    )
+    db.commit()
+    db.refresh(session)
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id), session)
+
+
+@router.patch("/pos/sessions/{session_id}/guests")
+def patch_pos_session_guests(
+    session_id: str,
+    payload: schemas.SessionGuestsUpdate,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table, session = update_session_guests(
+        db,
+        session_id=session_id,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    db.refresh(session)
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id), session)
+
+
+@router.post("/pos/sessions/{session_id}/transfer")
+def post_transfer_pos_session(
+    session_id: str,
+    payload: schemas.SessionTransferRequest,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    source, target, session = transfer_table_session(
+        db,
+        session_id=session_id,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    db.refresh(session)
+    return {
+        "source_table": serialize_pos_table(get_pos_table(db, source.id, branch_id)),
+        "target_table": serialize_pos_table(get_pos_table(db, target.id, branch_id), session),
+    }
+
+
+@router.post("/pos/sessions/{session_id}/request-payment")
+def post_request_pos_session_payment(
+    session_id: str,
+    payload: schemas.SessionVersionActionRequest | None = None,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table, session = request_session_payment(
+        db,
+        session_id=session_id,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    db.refresh(session)
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id), session)
+
+
+@router.post("/pos/sessions/{session_id}/resume")
+def post_resume_pos_session(
+    session_id: str,
+    payload: schemas.SessionVersionActionRequest | None = None,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table, session = resume_session_ordering(
+        db,
+        session_id=session_id,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    db.refresh(session)
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id), session)
+
+
+@router.post("/pos/sessions/{session_id}/checkout")
+def post_checkout_pos_session(
+    session_id: str,
+    payload: schemas.SessionVersionActionRequest | None = None,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table = checkout_table_session(
+        db,
+        session_id=session_id,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id))
+
+
+@router.post("/pos/tables/{table_id}/cleaned")
+def post_pos_table_cleaned(
+    table_id: str,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    actor = context.user.full_name or context.user.email
+    table = mark_table_cleaned(
+        db,
+        table_id=table_id,
+        branch_id=branch_id,
+        actor=actor,
+    )
+    db.commit()
+    return serialize_pos_table(get_pos_table(db, table.id, branch_id))
+
+
+@router.get("/pos/areas/{area_id}/layout")
+def get_pos_area_layout(
+    area_id: str,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    area = db.scalar(
+        select(models.DiningArea).where(
+            models.DiningArea.id == area_id,
+            models.DiningArea.branch_id == branch_id,
+            models.DiningArea.active.is_(True),
+        )
+    )
+    if area is None:
+        raise HTTPException(status_code=404, detail="Dining area not found.")
+    plan = ensure_floor_plan(db, branch_id=branch_id, area=area)
+    db.commit()
+    return serialize_floor_plan(plan)
+
+
+@router.put("/pos/areas/{area_id}/layout")
+def put_pos_area_layout(
+    area_id: str,
+    payload: schemas.FloorPlanSaveRequest,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_pos_shift_manager(context)
+    branch_id = context_branch_id(context, db)
+    area = db.scalar(
+        select(models.DiningArea).where(
+            models.DiningArea.id == area_id,
+            models.DiningArea.branch_id == branch_id,
+            models.DiningArea.active.is_(True),
+        )
+    )
+    if area is None:
+        raise HTTPException(status_code=404, detail="Dining area not found.")
+    actor = context.user.full_name or context.user.email
+    plan, updated_tables = save_area_layout(
+        db,
+        area=area,
+        branch_id=branch_id,
+        payload=payload,
+        actor=actor,
+    )
+    db.commit()
+    return {
+        "floor_plan": serialize_floor_plan(plan),
+        "tables": [
+            serialize_pos_table(table, active_table_session(db, table.id, branch_id))
+            for table in updated_tables
+        ],
+    }
+
+
+@router.get("/pos/tables/{table_id}/history")
+def get_pos_table_history(
+    table_id: str,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    require_pos_role(context)
+    branch_id = context_branch_id(context, db)
+    get_pos_table(db, table_id, branch_id)
+    events = db.scalars(
+        select(models.TableEvent)
+        .where(
+            models.TableEvent.branch_id == branch_id,
+            models.TableEvent.table_id == table_id,
+        )
+        .order_by(models.TableEvent.created_at.desc())
+        .limit(40)
+    ).all()
+    return [
+        {
+            "id": event.id,
+            "event_type": event.event_type,
+            "old_data": event.old_data,
+            "new_data": event.new_data,
+            "performed_by": event.performed_by,
+            "created_at": utc_iso(event.created_at),
+        }
+        for event in events
+    ]
 
 
 @router.get("/pos/bootstrap")
@@ -589,7 +1016,7 @@ def pos_bootstrap(
     sessions = db.scalars(
         select(models.DiningTableSession).where(
             models.DiningTableSession.branch_id == branch_id,
-            models.DiningTableSession.status == "open",
+            models.DiningTableSession.status.in_(ACTIVE_SESSION_STATUSES),
         )
     ).all()
     session_by_table = {session.table_id: session for session in sessions}
@@ -630,21 +1057,32 @@ def pos_bootstrap(
                     summary["total"] = so.total_amt
                 if summary["ticket_count"] == 0:
                     summary["ticket_count"] = 1
+    active_areas = db.scalars(
+        select(models.DiningArea)
+        .where(
+            models.DiningArea.branch_id == branch_id,
+            models.DiningArea.active.is_(True),
+        )
+        .order_by(models.DiningArea.display_order, models.DiningArea.name)
+    ).all()
+    area_payloads = []
+    for area in active_areas:
+        plan = ensure_floor_plan(db, branch_id=branch_id, area=area)
+        area_payloads.append(
+            {
+                "id": area.id,
+                "name": area.name,
+                "code": area.code,
+                "display_order": area.display_order,
+                "floor_plan": serialize_floor_plan(plan),
+            }
+        )
+    db.commit()
     return {
         "branch_id": branch_id,
         "role": context_role(context),
         "can_manage_shift_tables": context_role(context) in POS_SHIFT_MANAGER_ROLES,
-        "areas": [
-            {"id": area.id, "name": area.name}
-            for area in db.scalars(
-                select(models.DiningArea)
-                .where(
-                    models.DiningArea.branch_id == branch_id,
-                    models.DiningArea.active.is_(True),
-                )
-                .order_by(models.DiningArea.display_order, models.DiningArea.name)
-            ).all()
-        ],
+        "areas": area_payloads,
         "tables": [
             serialize_pos_table(
                 table,
@@ -694,14 +1132,21 @@ def serialize_pos_order(order: models.PosOrder) -> dict:
         "subtotal": order.subtotal,
         "discount_amt": order.discount_amt,
         "discount_code": order.discount_code,
+        "promotion_id": order.promotion_id,
+        "promotion_name": order.promotion_name,
         "tax_amt": order.tax_amt,
         "total_amt": order.total_amt,
         "payment_method": order.payment_method,
+        "payment_status": order.payment_status,
+        "cash_received_amount": order.cash_received_amount,
+        "cash_change_amount": order.cash_change_amount,
+        "payment_reference": order.payment_reference,
+        "payment_requested_at": utc_iso(order.payment_requested_at),
         "cashier_name": order.cashier_name,
         "cancel_reason": order.cancel_reason,
         "note": order.note,
-        "created_at": order.created_at.isoformat(),
-        "completed_at": order.completed_at.isoformat() if order.completed_at else None,
+        "created_at": utc_iso(order.created_at),
+        "completed_at": utc_iso(order.completed_at),
         "items": [
             {
                 "id": it.id,
@@ -755,12 +1200,23 @@ def create_pos_order(
 ) -> dict:
     require_pos_role(context)
     branch_id = context_branch_id(context, db)
+    branch = db.get(models.Branch, branch_id)
+    if branch is None:
+        raise HTTPException(status_code=404, detail="Branch not found")
     count = db.scalar(
         select(func.count(models.PosOrder.id)).where(models.PosOrder.branch_id == branch_id)
     ) or 0
     order_code = f"#{1020 + count + 1}"
 
     now = datetime.utcnow()
+    quote = quote_order(
+        db,
+        branch,
+        items=payload.items,
+        order_type=payload.order_type,
+        code=payload.discount_code,
+    )
+    promotion_payload = quote["promotion"]
     new_order = models.PosOrder(
         branch_id=branch_id,
         order_code=order_code,
@@ -768,12 +1224,15 @@ def create_pos_order(
         table_name=payload.table_name,
         order_type=payload.order_type,
         status=payload.status,
-        subtotal=payload.subtotal,
-        discount_amt=payload.discount_amt,
-        discount_code=payload.discount_code,
-        tax_amt=payload.tax_amt,
-        total_amt=payload.total_amt,
+        subtotal=quote["subtotal"],
+        discount_amt=quote["discount_amt"],
+        discount_code=promotion_payload["code"] if promotion_payload else None,
+        promotion_id=promotion_payload["id"] if promotion_payload else None,
+        promotion_name=promotion_payload["name"] if promotion_payload else None,
+        tax_amt=quote["tax_amt"],
+        total_amt=quote["total_amt"],
         payment_method=payload.payment_method,
+        payment_status="paid" if payload.status == "completed" else "unpaid",
         cashier_name=context.user.full_name or "Thu ngân",
         note=payload.note,
         created_at=now,
@@ -790,39 +1249,110 @@ def create_pos_order(
         )
         if table:
             if payload.status == "serving":
-                table.status = "occupied"
                 session = active_table_session(db, table.id, branch_id)
+                if session is not None and session.status == "payment_pending":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Bàn đang chờ thanh toán. Vui lòng quay lại phục vụ trước khi gọi thêm món.",
+                    )
                 if session is None:
                     session = models.DiningTableSession(
                         branch_id=branch_id,
                         table_id=table.id,
                         status="open",
+                        covers=1,
                         opened_at=now,
                         server_name=context.user.full_name,
+                        version=1,
                     )
                     db.add(session)
                     db.flush()
+                    db.add(
+                        models.SessionTable(
+                            branch_id=branch_id,
+                            session_id=session.id,
+                            table_id=table.id,
+                            allocated_guests=session.covers,
+                        )
+                    )
+                    record_table_event(
+                        db,
+                        branch_id=branch_id,
+                        session_id=session.id,
+                        table_id=table.id,
+                        event_type="TABLE_OPENED",
+                        new_data={"status": "occupied", "guest_count": session.covers},
+                        performed_by=context.user.full_name or context.user.email,
+                    )
+                table.status = "occupied"
+                table.cleaning_required = False
                 new_order.table_session_id = session.id
                 db.add(table)
             elif payload.status == "completed":
                 session = active_table_session(db, table.id, branch_id)
                 if session:
-                    session.status = "closed"
-                    session.closed_at = now
-                    db.add(session)
-                table.status = "available" if table.service_active else "disabled"
-                db.add(table)
+                    mark_session_paid(
+                        db,
+                        table_id=table.id,
+                        branch_id=branch_id,
+                        actor=context.user.full_name or context.user.email,
+                        session_id=session.id,
+                    )
+                    new_order.table_session_id = session.id
 
     db.add(new_order)
     db.flush()
 
+    if promotion_payload:
+        promotion = db.scalar(
+            select(models.Promotion)
+            .where(models.Promotion.id == promotion_payload["id"])
+            .with_for_update()
+        )
+        if promotion is None:
+            raise HTTPException(status_code=422, detail="Mã khuyến mãi không còn hiệu lực.")
+        # Resolve the promotion again with a database lock so quota cannot be exceeded
+        # when two cashiers submit at exactly the same time.
+        from app.promotion_service import resolve_promotion
+
+        locked_promotion, locked_discount = resolve_promotion(
+            db,
+            branch,
+            code=promotion.code,
+            subtotal=new_order.subtotal,
+            order_type=new_order.order_type,
+            lock=True,
+        )
+        if locked_promotion is None:
+            raise HTTPException(status_code=422, detail="Mã khuyến mãi không còn hiệu lực.")
+        if locked_discount != new_order.discount_amt:
+            taxable_subtotal = max(0, new_order.subtotal - locked_discount)
+            new_order.discount_amt = locked_discount
+            new_order.tax_amt = round(taxable_subtotal * 0.1)
+            new_order.total_amt = taxable_subtotal + new_order.tax_amt
+        locked_promotion.usage_count += 1
+        db.add(locked_promotion)
+        db.add(
+            models.PromotionRedemption(
+                branch_id=branch_id,
+                promotion_id=locked_promotion.id,
+                order_id=new_order.id,
+                code=locked_promotion.code,
+                promotion_name=locked_promotion.name,
+                subtotal_amt=new_order.subtotal,
+                discount_amt=new_order.discount_amt,
+                applied_by=context.user.full_name or context.user.email,
+            )
+        )
+
+    menu_prices = catalog_menu_prices(db, branch_id, payload.items)
     for it in payload.items:
         order_item = models.PosOrderItem(
             order_id=new_order.id,
             menu_item_id=it.menu_item_id,
             item_name=it.item_name,
             quantity=it.quantity,
-            unit_price=it.unit_price,
+            unit_price=menu_prices.get(it.menu_item_id or "", it.unit_price),
             note=it.note,
             created_at=now,
         )
@@ -846,6 +1376,59 @@ def create_pos_order(
     return serialize_pos_order(new_order)
 
 
+def complete_pos_order(
+    db: Session,
+    *,
+    order: models.PosOrder,
+    branch_id: str,
+    payment_method: str,
+    actor: str,
+    cash_received_amount: float | None = None,
+    cash_change_amount: float | None = None,
+    payment_reference: str | None = None,
+) -> None:
+    if order.status == "completed":
+        return
+    now = datetime.utcnow()
+    order.payment_method = payment_method
+    order.payment_status = "paid"
+    order.cash_received_amount = cash_received_amount
+    order.cash_change_amount = cash_change_amount
+    order.payment_reference = payment_reference
+    order.status = "completed"
+    order.completed_at = now
+    db.add(order)
+
+    try:
+        record_pos_sale_consumption(
+            db,
+            order=order,
+            branch_id=branch_id,
+            actor=actor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # Mark session as PAID when no unpaid serving order remains (Thanh toán != trả bàn)
+    if order.table_id:
+        other_serving_count = db.scalar(
+            select(func.count(models.PosOrder.id)).where(
+                models.PosOrder.branch_id == branch_id,
+                models.PosOrder.table_id == order.table_id,
+                models.PosOrder.status == "serving",
+                models.PosOrder.id != order.id,
+            )
+        ) or 0
+        if other_serving_count == 0:
+            mark_session_paid(
+                db,
+                table_id=order.table_id,
+                branch_id=branch_id,
+                actor=actor,
+                session_id=order.table_session_id,
+            )
+
+
 @router.post("/pos/orders/{order_id}/pay")
 def pay_pos_order(
     order_id: str,
@@ -863,55 +1446,70 @@ def pay_pos_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    order.payment_method = payload.payment_method
-    if payload.discount_amt is not None:
-        order.discount_amt = payload.discount_amt
-        order.discount_code = payload.discount_code
-        discounted = max(0, order.subtotal - order.discount_amt)
-        order.tax_amt = round(discounted * 0.1)
-        order.total_amt = discounted + order.tax_amt
-
-    now = datetime.utcnow()
-    order.status = "completed"
-    order.completed_at = now
-    db.add(order)
-
-    try:
-        record_pos_sale_consumption(
-            db,
-            order=order,
-            branch_id=branch_id,
-            actor=context.user.full_name or context.user.email,
+    if order.status == "completed":
+        raise HTTPException(status_code=409, detail="Order is already paid")
+    if order.status == "cancelled":
+        raise HTTPException(status_code=409, detail="Cancelled order cannot be paid")
+    if payload.payment_method == "qr":
+        raise HTTPException(
+            status_code=409,
+            detail="QR payments must be completed by the SePay webhook.",
         )
-    except ValueError as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    # Release table if no other serving order remains
-    if order.table_id:
-        other_serving_count = db.scalar(
-            select(func.count(models.PosOrder.id)).where(
-                models.PosOrder.branch_id == branch_id,
-                models.PosOrder.table_id == order.table_id,
-                models.PosOrder.status == "serving",
-                models.PosOrder.id != order.id,
+    cash_received_amount: float | None = None
+    cash_change_amount: float | None = None
+    payment_reference: str | None = None
+    if payload.payment_method == "cash":
+        if payload.cash_received_amount is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Cash received amount is required for cash payments.",
             )
-        ) or 0
-        if other_serving_count == 0:
-            session = active_table_session(db, order.table_id, branch_id)
-            if session:
-                session.status = "closed"
-                session.closed_at = now
-                db.add(session)
-            table = db.scalar(
-                select(models.DiningTable).where(
-                    models.DiningTable.id == order.table_id,
-                    models.DiningTable.branch_id == branch_id,
-                )
+        if payload.cash_received_amount < order.total_amt:
+            raise HTTPException(
+                status_code=422,
+                detail="Cash received amount cannot be less than the order total.",
             )
-            if table:
-                table.status = "available" if table.service_active else "disabled"
-                db.add(table)
+        cash_received_amount = round(payload.cash_received_amount)
+        cash_change_amount = round(cash_received_amount - order.total_amt)
+    else:
+        payment_reference = (payload.card_reference or "").strip() or None
+
+    pending_qr_payment = db.scalar(
+        select(models.PosPayment)
+        .where(
+            models.PosPayment.order_id == order.id,
+            models.PosPayment.status == "pending",
+        )
+        .order_by(models.PosPayment.created_at.desc())
+    )
+    if pending_qr_payment:
+        pending_qr_payment.status = "cancelled"
+        db.add(pending_qr_payment)
+
+    complete_pos_order(
+        db,
+        order=order,
+        branch_id=branch_id,
+        payment_method=payload.payment_method,
+        actor=context.user.full_name or context.user.email,
+        cash_received_amount=cash_received_amount,
+        cash_change_amount=cash_change_amount,
+        payment_reference=payment_reference,
+    )
+
+    db.add(
+        models.PosPayment(
+            order_id=order.id,
+            provider=payload.payment_method,
+            payment_code=f"{payload.payment_method.upper()}{secrets.token_hex(6).upper()}",
+            expected_amount=round(order.total_amt),
+            received_amount=round(order.total_amt),
+            status="paid",
+            expires_at=datetime.utcnow(),
+            paid_at=datetime.utcnow(),
+        )
+    )
 
     db.commit()
     db.refresh(order)
@@ -939,8 +1537,10 @@ def cancel_pos_order(
     order.status = "cancelled"
     order.cancel_reason = payload.cancel_reason
     db.add(order)
+    if order.payment_status != "paid":
+        release_order_promotion(db, order)
 
-    # Release table if no other serving order remains
+    # Mark session as PAID when no unpaid serving order remains (Thanh toán != trả bàn)
     if order.table_id:
         other_serving_count = db.scalar(
             select(func.count(models.PosOrder.id)).where(
@@ -951,20 +1551,13 @@ def cancel_pos_order(
             )
         ) or 0
         if other_serving_count == 0:
-            session = active_table_session(db, order.table_id, branch_id)
-            if session:
-                session.status = "closed"
-                session.closed_at = now
-                db.add(session)
-            table = db.scalar(
-                select(models.DiningTable).where(
-                    models.DiningTable.id == order.table_id,
-                    models.DiningTable.branch_id == branch_id,
-                )
+            mark_session_paid(
+                db,
+                table_id=order.table_id,
+                branch_id=branch_id,
+                actor=context.user.full_name or context.user.email,
+                session_id=order.table_session_id,
             )
-            if table:
-                table.status = "available" if table.service_active else "disabled"
-                db.add(table)
 
     db.commit()
     db.refresh(order)
@@ -1349,6 +1942,55 @@ def create_ticket(
         db.add(dining_table)
     db.commit()
     return serialize_ticket(get_ticket(db, ticket.id, branch_id))
+
+
+@router.post("/tickets/batch", status_code=201)
+def create_ticket_batch(
+    payload: schemas.KitchenTicketCreate,
+    context: AuthenticatedUser = Depends(require_internal_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Create one independent kitchen ticket per ordered dish.
+
+    A POS order can contain many dishes, but each dish needs its own KOT so the
+    kitchen and runners can print, finish, and hand off it independently. The
+    original order id is deterministically expanded into a per-line source id,
+    preserving retry idempotency without changing the legacy unique constraint.
+    """
+    require_ticket_create_access(context)
+    if not payload.source_order_id:
+        raise HTTPException(
+            status_code=400,
+            detail="source_order_id is required when creating per-dish tickets.",
+        )
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Ticket items are required.")
+
+    tickets: list[dict] = []
+    base_payload = payload.model_dump(exclude={"items", "source_order_id"})
+    for index, line in enumerate(payload.items, start=1):
+        line_data = line.model_dump()
+        line_fingerprint = sha1(
+            "|".join(
+                [
+                    payload.source_order_id,
+                    str(index),
+                    str(line_data.get("menu_item_id") or ""),
+                    str(line_data.get("item_name") or ""),
+                    str(line_data.get("quantity") or ""),
+                    str(line_data.get("note") or ""),
+                ]
+            ).encode("utf-8")
+        ).hexdigest()[:10]
+        line_source_id = f"{payload.source_order_id[:52]}-dish-{index}-{line_fingerprint}"
+        ticket_payload = schemas.KitchenTicketCreate(
+            **base_payload,
+            source_order_id=line_source_id,
+            items=[line_data],
+        )
+        tickets.append(create_ticket(ticket_payload, context, db))
+
+    return {"tickets": tickets}
 
 
 

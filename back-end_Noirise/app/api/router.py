@@ -12,7 +12,9 @@ from app.api.routes import (
     ingredients,
     inventory,
     kitchen,
+    payments,
     purchase_orders,
+    promotions,
     restaurant_config,
     recipes,
     units,
@@ -72,9 +74,20 @@ api_router.include_router(
     tags=["kitchen"],
 )
 api_router.include_router(
+    payments.router,
+    prefix="/payments",
+    tags=["payments"],
+)
+api_router.include_router(
     purchase_orders.router,
     prefix="/purchase-orders",
     tags=["purchase-orders"],
+)
+api_router.include_router(
+    promotions.router,
+    prefix="/promotions",
+    tags=["promotions"],
+    dependencies=internal_dependencies,
 )
 api_router.include_router(
     restaurant_config.router,

@@ -5,6 +5,7 @@ export interface AuthUser {
   role: string;
   roleLabel: string;
   permissions?: string[];
+  workspaces?: string[];
   branchId?: string;
   branch?: string;
 }
@@ -27,34 +28,88 @@ export interface PosMenuCategory {
   display_order: number;
 }
 
-export interface PosDiningTable {
+export type PosTableStatus =
+  | "available"
+  | "occupied"
+  | "payment_pending"
+  | "paid"
+  | "cleaning"
+  | "reserved"
+  | "disabled";
+
+export type PosTableShape = "rectangle" | "circle";
+
+export interface PosTableLayout {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  shape: PosTableShape;
+}
+
+export interface PosFloorPlan {
   id: string;
-  code: string;
-  name: string;
-  capacity: number;
-  status: "available" | "occupied" | "reserved" | "dirty" | "disabled";
   area_id: string;
-  area_name: string;
-  table_type: "permanent" | "temporary";
-  service_active: boolean;
-  session: PosTableSession | null;
-  active_ticket_count: number;
-  current_total: number;
+  name: string;
+  version: number;
+  canvas_width: number;
+  canvas_height: number;
+  entrance_x: number | null;
+  entrance_y: number | null;
+  entrance_rotation: number;
+  updated_at?: string | null;
 }
 
 export interface PosTableSession {
   id: string;
+  status: string;
   covers: number;
   guest_name: string | null;
   guest_phone: string | null;
   server_name: string | null;
   note: string | null;
+  version: number;
   opened_at: string;
+}
+
+export interface PosDiningTable {
+  id: string;
+  code: string;
+  name: string;
+  capacity: number;
+  shape: PosTableShape;
+  status: PosTableStatus;
+  area_id: string;
+  area_name: string;
+  table_type: "permanent" | "temporary";
+  service_active: boolean;
+  cleaning_required: boolean;
+  guest_count: number;
+  available_seats: number;
+  layout: PosTableLayout;
+  session: PosTableSession | null;
+  active_ticket_count: number;
+  current_total: number;
 }
 
 export interface PosDiningArea {
   id: string;
   name: string;
+  code?: string;
+  display_order?: number;
+  floor_plan?: PosFloorPlan | null;
+}
+
+export interface PosTableEvent {
+  id: string;
+  session_id: string | null;
+  table_id: string | null;
+  event_type: string;
+  old_data: Record<string, unknown> | null;
+  new_data: Record<string, unknown> | null;
+  performed_by: string;
+  created_at: string;
 }
 
 export interface PosBootstrap {
@@ -79,11 +134,11 @@ interface LoginResponse {
   accessToken: string;
 }
 
-const ACCESS_TOKEN_KEY = "kitchenflow-pos-access-token";
+const ACCESS_TOKEN_KEY = "noirise-access-token";
 const USER_KEY = "kitchenflow-pos-user";
 
 export function getAccessToken() {
-  return localStorage.getItem(ACCESS_TOKEN_KEY);
+  return sessionStorage.getItem(ACCESS_TOKEN_KEY);
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -98,8 +153,9 @@ export function getStoredUser(): AuthUser | null {
 }
 
 function clearSession() {
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  sessionStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  window.dispatchEvent(new Event("noirise:auth-unauthorized"));
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -130,7 +186,7 @@ export async function login(email: string, password: string) {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  localStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
+  sessionStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
   localStorage.setItem(USER_KEY, JSON.stringify(result.user));
   return result.user;
 }
@@ -153,10 +209,22 @@ export function getPosBootstrap() {
   return request<PosBootstrap>("/kitchen/pos/bootstrap");
 }
 
+export function createPosArea(payload: {
+  name: string;
+  code?: string;
+  display_order?: number;
+}) {
+  return request<PosDiningArea>("/kitchen/pos/areas", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function createTemporaryTable(payload: {
   area_id: string;
   name: string;
   capacity: number;
+  shape?: PosTableShape;
   table_type: PosDiningTable["table_type"];
 }) {
   return request<PosDiningTable>("/kitchen/pos/tables/temporary", {
@@ -169,6 +237,7 @@ export function updatePosTable(tableId: string, payload: {
   area_id: string;
   name: string;
   capacity: number;
+  shape?: PosTableShape;
   table_type: PosDiningTable["table_type"];
 }) {
   return request<PosDiningTable>(`/kitchen/pos/tables/${tableId}`, {
@@ -214,6 +283,143 @@ export function closeTableSession(tableId: string) {
   });
 }
 
+export function openPosTable(
+  tableId: string,
+  payload: {
+    guest_count: number;
+    guest_name?: string;
+    guest_phone?: string;
+    server_name?: string;
+    note?: string;
+    idempotency_key?: string;
+  },
+) {
+  return request<PosDiningTable>(`/kitchen/pos/tables/${tableId}/open`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function reservePosTable(
+  tableId: string,
+  payload: {
+    guest_count: number;
+    guest_name?: string;
+    guest_phone?: string;
+    server_name?: string;
+    note?: string;
+  },
+) {
+  return request<PosDiningTable>(`/kitchen/pos/tables/${tableId}/reserve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function checkinPosTable(tableId: string) {
+  return request<PosDiningTable>(`/kitchen/pos/tables/${tableId}/checkin`, {
+    method: "POST",
+  });
+}
+
+export function updateSessionGuests(
+  sessionId: string,
+  payload: {
+    delta?: number;
+    guest_count?: number;
+    reason?: string;
+    version?: number;
+  },
+) {
+  return request<PosDiningTable>(`/kitchen/pos/sessions/${sessionId}/guests`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function transferTableSession(
+  sessionId: string,
+  payload: {
+    target_table_id: string;
+    version?: number;
+  },
+) {
+  return request<{
+    source_table: PosDiningTable;
+    target_table: PosDiningTable;
+  }>(`/kitchen/pos/sessions/${sessionId}/transfer`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function requestSessionPayment(sessionId: string, version?: number) {
+  return request<PosDiningTable>(
+    `/kitchen/pos/sessions/${sessionId}/request-payment`,
+    {
+      method: "POST",
+      body: JSON.stringify(version !== undefined ? { version } : {}),
+    },
+  );
+}
+
+export function resumeSessionOrdering(sessionId: string, version?: number) {
+  return request<PosDiningTable>(`/kitchen/pos/sessions/${sessionId}/resume`, {
+    method: "POST",
+    body: JSON.stringify(version !== undefined ? { version } : {}),
+  });
+}
+
+export function checkoutTableSession(sessionId: string, version?: number) {
+  return request<PosDiningTable>(`/kitchen/pos/sessions/${sessionId}/checkout`, {
+    method: "POST",
+    body: JSON.stringify(version !== undefined ? { version } : {}),
+  });
+}
+
+export function markTableCleaned(tableId: string) {
+  return request<PosDiningTable>(`/kitchen/pos/tables/${tableId}/cleaned`, {
+    method: "POST",
+  });
+}
+
+export function getAreaLayout(areaId: string) {
+  return request<PosFloorPlan>(`/kitchen/pos/areas/${areaId}/layout`);
+}
+
+export function saveAreaLayout(
+  areaId: string,
+  payload: {
+    version?: number;
+    canvas_width?: number;
+    canvas_height?: number;
+    entrance_x?: number | null;
+    entrance_y?: number | null;
+    entrance_rotation?: number;
+    tables: Array<{
+      id: string;
+      x: number;
+      y: number;
+      width?: number;
+      height?: number;
+      rotation?: number;
+      shape?: PosTableShape;
+    }>;
+  },
+) {
+  return request<{
+    floor_plan: PosFloorPlan;
+    tables: PosDiningTable[];
+  }>(`/kitchen/pos/areas/${areaId}/layout`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getTableHistory(tableId: string) {
+  return request<PosTableEvent[]>(`/kitchen/pos/tables/${tableId}/history`);
+}
+
 export function createKitchenTicket(payload: {
   source_order_id: string;
   table_id?: string;
@@ -236,6 +442,28 @@ export function createKitchenTicket(payload: {
   });
 }
 
+export function createKitchenTickets(payload: {
+  source_order_id: string;
+  table_id?: string;
+  table_name: string;
+  order_type: "dine_in" | "takeaway";
+  priority: "normal" | "urgent";
+  note?: string;
+  items: Array<{
+    menu_item_id: string;
+    item_name: string;
+    quantity: number;
+    unit_price: number;
+    course: string;
+    note?: string;
+  }>;
+}) {
+  return request<{ tickets: KitchenTicket[] }>("/kitchen/tickets/batch", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 
 export interface PosOrderBackendDto {
   id: string;
@@ -247,9 +475,16 @@ export interface PosOrderBackendDto {
   subtotal: number;
   discount_amt: number;
   discount_code: string | null;
+  promotion_id: string | null;
+  promotion_name: string | null;
   tax_amt: number;
   total_amt: number;
   payment_method: "cash" | "qr" | "card" | null;
+  payment_status: "unpaid" | "pending" | "paid" | "expired" | "amount_mismatch";
+  cash_received_amount: number | null;
+  cash_change_amount: number | null;
+  payment_reference: string | null;
+  payment_requested_at: string | null;
   cashier_name: string;
   cancel_reason: string | null;
   note: string | null;
@@ -265,6 +500,54 @@ export interface PosOrderBackendDto {
   }>;
 }
 
+export interface SepayPaymentDto {
+  id: string;
+  order_id: string;
+  payment_code: string;
+  expected_amount: number;
+  received_amount: number | null;
+  status: "pending" | "paid" | "expired" | "amount_mismatch" | "cancelled";
+  qr_url: string;
+  bank_name: string;
+  account_last_four: string;
+  expires_at: string;
+  paid_at: string | null;
+  order: PosOrderBackendDto | null;
+}
+
+export interface PosPromotion {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  discount_type: "percentage" | "fixed" | "free_item";
+  discount_value: number;
+  gift_items: Array<{
+    menu_item_id: string;
+    menu_item_name: string;
+    quantity: number;
+  }>;
+  max_discount_amt: number | null;
+  min_order_amt: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  status: "draft" | "active" | "paused";
+  usage_limit: number | null;
+  usage_count: number;
+  applies_dine_in: boolean;
+  applies_takeaway: boolean;
+}
+
+export interface PosPromotionQuote {
+  promotion: PosPromotion | null;
+  subtotal: number;
+  discount_amt: number;
+  tax_amt: number;
+  total_amt: number;
+}
+
 export function listPosOrders(status?: string, q?: string) {
   const params = new URLSearchParams();
   if (status && status !== "all") params.append("status", status);
@@ -275,15 +558,32 @@ export function listPosOrders(status?: string, q?: string) {
   );
 }
 
+export function listActivePosPromotions() {
+  return request<PosPromotion[]>("/promotions/pos/active");
+}
+
+export function quotePosPromotion(payload: {
+  code?: string;
+  order_type: "dine_in" | "takeaway";
+  items: Array<{
+    menu_item_id?: string;
+    item_name: string;
+    quantity: number;
+    unit_price: number;
+    note?: string;
+  }>;
+}) {
+  return request<PosPromotionQuote>("/promotions/pos/quote", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function createPosOrder(payload: {
   table_id?: string;
   table_name: string;
   order_type: "dine_in" | "takeaway";
-  subtotal: number;
-  discount_amt?: number;
   discount_code?: string;
-  tax_amt: number;
-  total_amt: number;
   payment_method?: "cash" | "qr" | "card";
   note?: string;
   status?: "serving" | "completed" | "cancelled";
@@ -305,8 +605,8 @@ export function payPosOrder(
   orderId: string,
   payload: {
     payment_method: "cash" | "qr" | "card";
-    discount_amt?: number;
-    discount_code?: string;
+    cash_received_amount?: number;
+    card_reference?: string;
   },
 ) {
   return request<PosOrderBackendDto>(`/kitchen/pos/orders/${orderId}/pay`, {
@@ -326,6 +626,22 @@ export function getActiveOrderByTable(tableId: string) {
   return request<PosOrderBackendDto | null>(
     `/kitchen/pos/tables/${tableId}/active-order`,
   );
+}
+
+export function startSepayPayment(orderId: string) {
+  return request<SepayPaymentDto>(`/payments/sepay/orders/${orderId}`, {
+    method: "POST",
+  });
+}
+
+export function getSepayPayment(orderId: string) {
+  return request<SepayPaymentDto>(`/payments/sepay/orders/${orderId}`);
+}
+
+export function cancelSepayPayment(orderId: string) {
+  return request<SepayPaymentDto>(`/payments/sepay/orders/${orderId}/cancel`, {
+    method: "POST",
+  });
 }
 import { API_BASE_URL, resolveMediaUrl } from "@/src/shared/api/config";
 

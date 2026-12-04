@@ -2,6 +2,7 @@ import React from "react";
 import { Printer, X } from "lucide-react";
 import { type CartLineItem } from "./OrderItem";
 import { type TerminalConfig } from "./PosSettings";
+import { formatVietnamDate, formatVietnamTime } from "../../date-time";
 
 interface PrintReceiptModalProps {
   isOpen: boolean;
@@ -13,8 +14,19 @@ interface PrintReceiptModalProps {
   taxRate?: number;
   discountAmt?: number;
   discountCode?: string;
+  giftItems?: { menu_item_name: string; quantity: number }[];
   config?: TerminalConfig;
   terminalId?: string;
+  paymentMethod?: "cash" | "qr" | "card" | null;
+  cashReceivedAmount?: number | null;
+  cashChangeAmount?: number | null;
+  qrPayment?: {
+    qrUrl: string;
+    paymentCode: string;
+    expiresAt: string;
+    bankName: string;
+    accountLastFour: string;
+  } | null;
 }
 
 export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
@@ -26,9 +38,13 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
   cashierName = "Thu ngân Mai",
   taxRate = 0.1,
   discountAmt = 0,
-  discountCode,
+  giftItems = [],
   config,
   terminalId = "POS-QUAY-01",
+  paymentMethod,
+  cashReceivedAmount,
+  cashChangeAmount,
+  qrPayment,
 }) => {
   if (!isOpen) return null;
 
@@ -57,7 +73,22 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
   const storeAddress = config?.restaurantAddress || "Quận 1, TP. Hồ Chí Minh";
   const storePhone = config?.restaurantPhone || "1900 6868";
   const footerNote = config?.receiptFooterNote || "*** CẢM ƠN QUÝ KHÁCH & HẸN GẶP LẠI ***";
-  const paperWidth = config?.printerPaperSize === "58mm" ? "280px" : "340px";
+  const is58mmPaper = config?.printerPaperSize === "58mm";
+  const paperWidth = is58mmPaper ? "280px" : "340px";
+  const paperWidthMm = is58mmPaper ? 58 : 80;
+  const charactersPerLine = is58mmPaper ? 18 : 28;
+  const itemHeight = items.reduce((totalHeight, line) => {
+    const nameLines = Math.max(1, Math.ceil(line.product.name.length / charactersPerLine));
+    const noteLines = line.note ? Math.max(1, Math.ceil(line.note.length / charactersPerLine)) : 0;
+    return totalHeight + 5 + nameLines * 4 + noteLines * 4;
+  }, 0);
+  const paperHeightMm = Math.min(
+    360,
+    Math.max(
+      qrPayment ? 175 : paymentMethod ? 105 : 88,
+      (qrPayment ? 135 : paymentMethod ? 82 : 68) + itemHeight,
+    ),
+  );
 
   return (
     <div
@@ -79,7 +110,7 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
       <div
         style={{
           background: "#ffffff",
-          borderRadius: "16px",
+          borderRadius: "6px",
           width: "100%",
           maxWidth: "440px",
           boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
@@ -110,7 +141,7 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
             style={{
               background: "#f4f5f7",
               border: "none",
-              borderRadius: "50%",
+              borderRadius: "6px",
               width: "30px",
               height: "30px",
               display: "grid",
@@ -125,28 +156,25 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
 
         {/* Receipt Paper Preview */}
         <div style={{ padding: "20px", overflowY: "auto", maxHeight: "60vh", background: "#f8fafc" }}>
-          <div 
-            className="pos-receipt-paper pos-receipt-printable" 
+          <div
+            className={`pos-receipt-paper pos-receipt-printable${is58mmPaper ? " pos-receipt-paper--58" : ""}`}
             style={{ width: paperWidth, maxWidth: "100%", margin: "0 auto" }}
           >
+            <style media="print">{`@page { size: ${paperWidthMm}mm ${paperHeightMm}mm; margin: 0; }`}</style>
             <div className="pos-receipt-header">
               <div className="pos-receipt-brand">{storeName}</div>
               <div className="pos-receipt-meta">{storeAddress}</div>
               <div className="pos-receipt-meta">Hotline: {storePhone}</div>
-              <div className="pos-receipt-meta" style={{ marginTop: "4px" }}>
-                Quầy: {terminalId} · TN: {cashierName}
-              </div>
               {orderId && (
                 <div className="pos-receipt-meta" style={{ fontWeight: "700" }}>
                   MÃ ĐƠN: {orderId}
                 </div>
               )}
               <div className="pos-receipt-meta">
-                {now.toLocaleDateString("vi-VN", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })} ·{" "}
-                {now.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
+                {formatVietnamDate(now)} · {formatVietnamTime(now)}
               </div>
               <div className="pos-receipt-meta" style={{ fontWeight: "700", marginTop: "4px" }}>
-                HÌNH THỨC: {orderType.toUpperCase()}
+                PHỤC VỤ: {orderType.toUpperCase()}
               </div>
             </div>
 
@@ -175,6 +203,18 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
                     </td>
                   </tr>
                 ))}
+                {giftItems.map((gift, index) => (
+                  <tr key={`gift-${index}-${gift.menu_item_name}`}>
+                    <td>
+                      <div>{gift.menu_item_name}</div>
+                      <div style={{ fontSize: "10px", fontStyle: "italic" }}>
+                        - Món tặng khuyến mãi
+                      </div>
+                    </td>
+                    <td style={{ textAlign: "center" }}>{gift.quantity}</td>
+                    <td style={{ textAlign: "right" }}>{formatMoney(0)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
 
@@ -184,8 +224,8 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
                 <span>{formatMoney(subtotal)}</span>
               </div>
               {discountAmt > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", margin: "3px 0", color: "#16a34a" }}>
-                  <span>Giảm giá {discountCode ? `(${discountCode})` : ""}:</span>
+                <div style={{ display: "flex", justifyContent: "space-between", margin: "3px 0" }}>
+                  <span>Giảm giá:</span>
                   <span>-{formatMoney(discountAmt)}</span>
                 </div>
               )}
@@ -208,6 +248,35 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
                 <span>{formatMoney(total)}</span>
               </div>
             </div>
+
+            {qrPayment ? (
+              <div className="pos-payment-request-print">
+                <img
+                  src={qrPayment.qrUrl.replace(/([?&])template=[^&]*/i, "$1template=qronly")}
+                  alt="Mã QR thanh toán"
+                  style={{ display: "block", width: "180px", maxWidth: "100%", margin: "6px auto" }}
+                />
+              </div>
+            ) : paymentMethod ? (
+              <div className="pos-payment-request-print">
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>THANH TOÁN:</span>
+                  <strong>{paymentMethod === "cash" ? "TIỀN MẶT" : "THẺ / POS"}</strong>
+                </div>
+                {paymentMethod === "cash" && cashReceivedAmount != null && (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: "4px" }}>
+                      <span>Khách đưa:</span>
+                      <span>{formatMoney(cashReceivedAmount)}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: "4px" }}>
+                      <span>Tiền thối:</span>
+                      <span>{formatMoney(cashChangeAmount || 0)}</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : null}
 
             <div className="pos-receipt-footer">
               <div>{footerNote}</div>
@@ -235,7 +304,7 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
             type="button"
             style={{
               padding: "10px 18px",
-              borderRadius: "999px",
+              borderRadius: "6px",
               border: "1px solid #dcdfe4",
               background: "#ffffff",
               fontSize: "13.5px",
@@ -251,7 +320,7 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
             type="button"
             style={{
               padding: "10px 24px",
-              borderRadius: "999px",
+              borderRadius: "6px",
               border: "none",
               background: "#f05256",
               color: "#ffffff",

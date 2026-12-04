@@ -12,14 +12,16 @@ export type NavTab = "menus" | "tables" | "history" | "promotion" | "settings";
 interface PosSidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  tableCount?: number;
+  reservedTableCount?: number;
+  promotionCount?: number;
   isCollapsed?: boolean;
 }
 
 export const PosSidebar: React.FC<PosSidebarProps> = ({
   activeTab,
   onSelectTab,
-  tableCount = 12,
+  reservedTableCount = 0,
+  promotionCount = 0,
   isCollapsed = false,
 }) => {
   const [isHovered, setIsHovered] = useState(false);
@@ -60,7 +62,7 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
             src="/image/logo_icon1.png"
             alt="Logo"
             style={{
-              width: isBrandExpanded ? "0px" : "44px",
+              width: isBrandExpanded ? "0px" : "56px",
               opacity: isBrandExpanded ? 0 : 1,
               pointerEvents: isBrandExpanded ? "none" : "auto",
               transition: "width 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease",
@@ -78,7 +80,7 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
           title={!isExpanded ? "Thực đơn" : undefined}
         >
           <div className="pos-nav-item-left">
-            <UtensilsCrossed size={20} strokeWidth={activeTab === "menus" ? 2.5 : 2} />
+            <UtensilsCrossed size={21} strokeWidth={activeTab === "menus" ? 2.5 : 2} />
             <span
               className="pos-nav-label"
               style={{
@@ -102,7 +104,7 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
           title={!isExpanded ? "Sơ đồ bàn" : undefined}
         >
           <div className="pos-nav-item-left">
-            <Armchair size={20} strokeWidth={activeTab === "tables" ? 2.5 : 2} />
+            <Armchair size={21} strokeWidth={activeTab === "tables" ? 2.5 : 2} />
             <span
               className="pos-nav-label"
               style={{
@@ -117,7 +119,11 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
               Sơ đồ bàn
             </span>
           </div>
-          {isExpanded && <span className="pos-nav-chip">{tableCount}</span>}
+          {isExpanded && reservedTableCount > 0 ? (
+            <span className="pos-nav-chip" title={`${reservedTableCount} bàn đã đặt trước`}>
+              {reservedTableCount}
+            </span>
+          ) : null}
         </button>
 
         <button
@@ -127,7 +133,7 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
           title={!isExpanded ? "Lịch sử đơn" : undefined}
         >
           <div className="pos-nav-item-left">
-            <Clock size={20} strokeWidth={activeTab === "history" ? 2.5 : 2} />
+            <Clock size={21} strokeWidth={activeTab === "history" ? 2.5 : 2} />
             <span
               className="pos-nav-label"
               style={{
@@ -151,7 +157,7 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
           title={!isExpanded ? "Khuyến mãi" : undefined}
         >
           <div className="pos-nav-item-left">
-            <Tag size={20} strokeWidth={activeTab === "promotion" ? 2.5 : 2} />
+            <Tag size={21} strokeWidth={activeTab === "promotion" ? 2.5 : 2} />
             <span
               className="pos-nav-label"
               style={{
@@ -166,7 +172,11 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
               Khuyến mãi
             </span>
           </div>
-          {isExpanded && <span className="pos-nav-chip">12+</span>}
+          {isExpanded && promotionCount > 0 ? (
+            <span className="pos-nav-chip" title={`${promotionCount} khuyến mãi đang hiệu lực`}>
+              {promotionCount}
+            </span>
+          ) : null}
         </button>
 
         <button
@@ -176,7 +186,7 @@ export const PosSidebar: React.FC<PosSidebarProps> = ({
           title={!isExpanded ? "Cài đặt" : undefined}
         >
           <div className="pos-nav-item-left">
-            <Settings size={20} strokeWidth={activeTab === "settings" ? 2.5 : 2} />
+            <Settings size={21} strokeWidth={activeTab === "settings" ? 2.5 : 2} />
             <span
               className="pos-nav-label"
               style={{

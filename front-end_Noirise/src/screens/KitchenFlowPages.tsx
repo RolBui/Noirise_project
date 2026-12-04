@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useMemo, useState, type ButtonHTMLAttributes } from "react";
 import {
   ActionButton,
   DataTableFrame,
@@ -17,6 +17,12 @@ import {
 } from "@kitchenflow/ui";
 import { useCallback } from "react";
 import Link from "next/link";
+import { MetricSparklineCard } from "@/src/components/MetricSparklineCard";
+import {
+  DateRangePicker,
+  type DateRangeValue,
+} from "@/src/components/ui/date-range-picker";
+import { Pagination } from "@/src/components/ui/app-pagination";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import {
@@ -28,9 +34,11 @@ import {
   Calculator,
   Check,
   ChefHat,
+  ChevronDown,
   CircleDollarSign,
   Clock3,
   Download,
+  FileBarChart,
   Filter,
   Flame,
   Lightbulb,
@@ -123,6 +131,7 @@ import {
 } from "../lib/kitchenflow-data";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/auth";
+import { useClientPagination } from "../lib/pagination";
 
 const chartColors = ["#5865e8", "#10b981", "#f59e0b", "#ef4444", "#0891b2"];
 
@@ -406,7 +415,7 @@ function SearchFilterBar({
 
 function FilterButton({ label }: { label: string }) {
   return (
-    <button className="flex h-9 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-bold text-on-surface-variant transition-colors hover:bg-surface-container-low">
+    <button className="flex h-9 items-center gap-2 rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-xs font-semibold text-on-surface-variant transition-colors hover:bg-surface-container-low">
       <Filter className="h-4 w-4" />
       {label}
     </button>
@@ -422,7 +431,7 @@ function SimpleTable({
   headers: string[];
 }) {
   return (
-    <DataTableFrame className="mx-5 mb-5">
+    <DataTableFrame className="mx-3 mb-3">
       <table className="w-full min-w-[760px] text-left text-[13px]">
         <thead className="sticky top-0 bg-surface-container-low text-[11px] font-extrabold uppercase tracking-wider text-outline">
           <tr>
@@ -476,15 +485,31 @@ function ChartCard({
 export function ManagerDashboardPage() {
   const [dashboard, setDashboard] = useState<AdminDashboardDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [dashboardRange, setDashboardRange] = useState<"7d" | "30d" | "1y">("7d");
+  const [recentOrderQuery, setRecentOrderQuery] = useState("");
+  const [recentOrderDates, setRecentOrderDates] = useState<DateRangeValue>({
+    from: null,
+    to: null,
+  });
+  const [recentOrderPage, setRecentOrderPage] = useState(1);
+  const [viewingOrder, setViewingOrder] = useState<
+    AdminDashboardDto["recent_orders"][number] | null
+  >(null);
+
+  const dashboardRangeLabel = {
+    "7d": "7 ngày qua",
+    "30d": "30 ngày qua",
+    "1y": "1 năm qua",
+  }[dashboardRange];
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
     try {
-      setDashboard(await getAdminDashboard());
+      setDashboard(await getAdminDashboard(dashboardRange));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [dashboardRange]);
 
   useEffect(() => {
     void loadDashboard();
@@ -492,69 +517,232 @@ export function ManagerDashboardPage() {
     return () => window.clearInterval(timer);
   }, [loadDashboard]);
 
-  const kpis = dashboard
+  const orderValueSeries = useMemo(() => {
+    const raw = (dashboard?.order_trend ?? []).map((item) => item.order_value);
+    if (raw.length >= 2) return raw;
+    if (raw.length === 1) return [0, raw[0]];
+    return [0, 0];
+  }, [dashboard]);
+
+  const orderCountSeries = useMemo(() => {
+    const raw = (dashboard?.order_trend ?? []).map((item) => item.order_count);
+    if (raw.length >= 2) return raw;
+    if (raw.length === 1) return [0, raw[0]];
+    return [0, 0];
+  }, [dashboard]);
+
+  const guestCountSeries = useMemo(() => {
+    const raw = (dashboard?.order_trend ?? []).map(
+      (item) => item.guest_count ?? 0,
+    );
+    if (raw.length >= 2) return raw;
+    if (raw.length === 1) return [0, raw[0]];
+    return [0, 0];
+  }, [dashboard]);
+
+  const totalOrderValue = (dashboard?.order_trend ?? []).reduce(
+    (sum, item) => sum + item.order_value,
+    0,
+  );
+  const totalOrderCount = (dashboard?.order_trend ?? []).reduce(
+    (sum, item) => sum + item.order_count,
+    0,
+  );
+  const totalGuestCount = (dashboard?.order_trend ?? []).reduce(
+    (sum, item) => sum + (item.guest_count ?? 0),
+    0,
+  );
+
+  const sparklineCards = dashboard
     ? [
         {
           label: "Giá trị đơn hôm nay",
           value: formatVnd(dashboard.kpis.order_value_today),
-          helper: dashboard.branch.name,
-          trend: "up",
+          trend: formatVnd(totalOrderValue),
+          isUp: dashboard.kpis.order_value_today >= 0,
+          subtext: dashboardRangeLabel,
+          sparkline: orderValueSeries,
+          palette: { stroke: "#5865e8", fill: "rgba(88, 101, 232, 0.14)" },
         },
         {
           label: "Đơn hôm nay",
-          value: formatNumber(dashboard.kpis.order_count_today, 0),
-          helper: "Đơn POS đã gửi",
-          trend: "up",
+          value: `${formatNumber(dashboard.kpis.order_count_today, 0)} đơn`,
+          trend: `${formatNumber(totalOrderCount, 0)} đơn`,
+          isUp: dashboard.kpis.order_count_today >= 0,
+          subtext: dashboardRangeLabel,
+          sparkline: orderCountSeries,
+          palette: { stroke: "#10b981", fill: "rgba(16, 185, 129, 0.14)" },
         },
         {
-          label: "Đơn bếp chưa in",
-          value: formatNumber(dashboard.kpis.unprinted_order_count, 0),
-          helper: "Cần bếp xử lý",
-          trend: dashboard.kpis.unprinted_order_count > 0 ? "warning" : "down",
-        },
-        {
-          label: "Chi phí TP",
-          value: `${formatNumber(dashboard.kpis.average_food_cost_percent)}%`,
-          helper: "Theo công thức hiện tại",
-          trend:
-            dashboard.kpis.average_food_cost_percent > 30 ? "warning" : "down",
+          label: "Tổng lượng khách",
+          value: `${formatNumber(dashboard.kpis.guest_count_today ?? 0, 0)} khách`,
+          trend: `${formatNumber(totalGuestCount, 0)} khách`,
+          isUp: (dashboard.kpis.guest_count_today ?? 0) >= 0,
+          subtext: dashboardRangeLabel,
+          sparkline: guestCountSeries,
+          palette: { stroke: "#f59e0b", fill: "rgba(245, 158, 11, 0.14)" },
         },
         {
           label: "Hao hụt hôm nay",
           value: formatVnd(dashboard.kpis.waste_cost_today),
-          helper: "Từ phiếu hao hụt",
-          trend: dashboard.kpis.waste_cost_today > 0 ? "warning" : "down",
-        },
-        {
-          label: "Sắp hết hàng",
-          value: formatNumber(dashboard.kpis.low_stock_count, 0),
-          helper: `${dashboard.kpis.critical_stock_count} mục nghiêm trọng`,
-          trend: dashboard.kpis.low_stock_count > 0 ? "warning" : "down",
+          trend:
+            dashboard.kpis.waste_cost_today > 0 ? "Có phát sinh" : "0 phiếu",
+          isUp: dashboard.kpis.waste_cost_today === 0,
+          subtext: "Từ phiếu hao hụt",
+          sparkline: [
+            dashboard.kpis.waste_cost_today,
+            dashboard.kpis.waste_cost_today,
+          ],
+          palette: { stroke: "#ef4444", fill: "rgba(239, 68, 68, 0.14)" },
         },
       ]
     : [];
 
-  const orderTrend = (dashboard?.order_trend ?? []).map((item) => ({
-    label: new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(
-      new Date(`${item.date}T00:00:00`),
-    ),
-    orderValue: item.order_value / 1_000_000,
-    orders: item.order_count,
-  }));
+  const sanitizedAlerts = useMemo(() => {
+    const uuidRegex =
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+    return (dashboard?.alerts ?? []).slice(0, 4).map((alert) => {
+      const hasRawUuid = uuidRegex.test(alert.description);
+      const cleanDescription = hasRawUuid
+        ? "Một số món trong đơn chưa có công thức định lượng để tính Food Cost."
+        : alert.description;
+      const targetHref = alert.action.toLowerCase().includes("công thức")
+        ? "/admin/recipes"
+        : alert.action.toLowerCase().includes("tồn kho")
+          ? "/inventory"
+          : "/admin/food-cost";
+      return {
+        ...alert,
+        description: cleanDescription,
+        targetHref,
+      };
+    });
+  }, [dashboard]);
+
+  const criticalAlertCount = sanitizedAlerts.filter(
+    (item) => item.severity === "critical",
+  ).length;
+  const warningAlertCount = sanitizedAlerts.filter(
+    (item) => item.severity !== "critical",
+  ).length;
+
+  const orderTrend = (dashboard?.order_trend ?? []).map((item) => {
+    const date = new Date(`${item.date}T00:00:00`);
+    const weekdayLabels = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+    return {
+      day: Number.isNaN(date.getTime()) ? item.date : weekdayLabels[date.getDay()],
+      orderValue: Math.round((item.order_value / 1_000_000) * 10) / 10,
+      rawValue: item.order_value,
+      orders: item.order_count,
+    };
+  });
+  const chartTickInterval = dashboardRange === "7d" ? 0 : dashboardRange === "30d" ? 4 : 29;
+
+  const filteredRecentOrders = useMemo(() => {
+    const needle = recentOrderQuery.trim().toLocaleLowerCase("vi-VN");
+    return (dashboard?.recent_orders ?? []).filter((order) => {
+      const code = (order.order_code || order.ticket_no || "").toLocaleLowerCase("vi-VN");
+      const table = (order.table_name || "").toLocaleLowerCase("vi-VN");
+      const summary = (order.items_summary || "").toLocaleLowerCase("vi-VN");
+      const matchesQuery =
+        !needle ||
+        code.includes(needle) ||
+        table.includes(needle) ||
+        summary.includes(needle);
+      let matchesDate = true;
+      if (recentOrderDates.from || recentOrderDates.to) {
+        const openedMs = new Date(order.opened_at).getTime();
+        if (Number.isFinite(openedMs)) {
+          if (recentOrderDates.from) {
+            const fromMs = new Date(`${recentOrderDates.from}T00:00:00`).getTime();
+            if (openedMs < fromMs) matchesDate = false;
+          }
+          if (matchesDate && recentOrderDates.to) {
+            const toMs = new Date(`${recentOrderDates.to}T23:59:59.999`).getTime();
+            if (openedMs > toMs) matchesDate = false;
+          }
+        }
+      }
+      return matchesQuery && matchesDate;
+    });
+  }, [dashboard?.recent_orders, recentOrderDates.from, recentOrderDates.to, recentOrderQuery]);
+
+  const recentOrderPageSize = 6;
+  const recentOrderTotalPages = Math.max(
+    1,
+    Math.ceil(filteredRecentOrders.length / recentOrderPageSize),
+  );
+  const safeRecentOrderPage = Math.min(recentOrderPage, recentOrderTotalPages);
+  const pagedRecentOrders = filteredRecentOrders.slice(
+    (safeRecentOrderPage - 1) * recentOrderPageSize,
+    safeRecentOrderPage * recentOrderPageSize,
+  );
+
+  useEffect(() => {
+    setRecentOrderPage(1);
+  }, [recentOrderQuery, recentOrderDates.from, recentOrderDates.to]);
+
+  const exportDashboardCsv = () => {
+    if (!dashboard) return;
+
+    const rows = [
+      ["Báo cáo vận hành Noirise", ""],
+      ["Chi nhánh", dashboard.branch.name],
+      ["Khoảng thời gian", dashboardRangeLabel],
+      ["Xuất lúc", new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date())],
+      [],
+      ["Chỉ số hôm nay", "Giá trị"],
+      ["Giá trị đơn hôm nay", formatVnd(dashboard.kpis.order_value_today)],
+      ["Số đơn hôm nay", formatNumber(dashboard.kpis.order_count_today, 0)],
+      ["Chi phí thực phẩm", `${formatNumber(dashboard.kpis.average_food_cost_percent)}%`],
+      ["Hao hụt hôm nay", formatVnd(dashboard.kpis.waste_cost_today)],
+      [],
+      ["Ngày", "Giá trị đơn", "Số đơn"],
+      ...dashboard.order_trend.map((item) => [
+        item.date,
+        formatVnd(item.order_value),
+        formatNumber(item.order_count, 0),
+      ]),
+    ];
+    const csv = rows
+      .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(","))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `tong-quan-van-hanh-${dashboardRange}-${dashboard.generated_at.slice(0, 10)}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <PageShell
       title="Vận hành nhà hàng theo thời gian thực"
       actions={
-        <ActionButton tone="primary">
-          <Download className="h-4 w-4" />
-          Xuất file
-        </ActionButton>
+        <>
+          <ActionButton tone="primary" onClick={exportDashboardCsv}>
+            <Download className="h-4 w-4" />
+            Xuất file
+          </ActionButton>
+          <div className="relative min-w-36">
+            <select
+              aria-label="Khoảng thời gian thống kê"
+              className="w-full appearance-none rounded-[6px] border border-surface-variant bg-surface-container-lowest py-2 pl-4 pr-10 text-sm text-on-surface focus:border-primary focus:outline-none"
+              value={dashboardRange}
+              onChange={(event) => setDashboardRange(event.target.value as "7d" | "30d" | "1y")}
+            >
+              <option value="7d">7 ngày qua</option>
+              <option value="30d">30 ngày qua</option>
+              <option value="1y">1 năm qua</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" />
+          </div>
+        </>
       }
     >
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-        {kpis.map((kpi) => (
-          <KpiCard key={kpi.label} {...kpi} />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {sparklineCards.map((card) => (
+          <MetricSparklineCard key={card.label} {...card} />
         ))}
       </div>
 
@@ -565,159 +753,440 @@ export function ManagerDashboardPage() {
       )}
 
       <div className="grid gap-6 xl:grid-cols-[1.45fr_0.9fr]">
-        <ChartCard title="Giá trị đơn và số đơn" subtitle="7 ngày gần nhất">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={orderTrend}>
-              <defs>
-                <linearGradient id="revenue" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="#5865e8" stopOpacity={0.36} />
-                  <stop offset="100%" stopColor="#5865e8" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} />
-              <YAxis tickLine={false} axisLine={false} />
-              <RechartsTooltip />
-              <Area
-                type="monotone"
-                dataKey="orderValue"
-                stroke="#5865e8"
-                strokeWidth={3}
-                fill="url(#revenue)"
-                name="Giá trị đơn (triệu)"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
         <Card>
-          <CardHeader title="Cảnh báo vận hành" />
-          <div className="divide-y divide-outline-variant">
-            {(dashboard?.alerts ?? []).map((alert) => {
-              const Icon =
-                alert.severity === "critical"
-                  ? AlertTriangle
-                  : alert.cost_impact > 0
-                    ? TrendingUp
-                    : PackageCheck;
-              return (
-                <div
-                  key={alert.id}
-                  className="flex items-start gap-3 px-5 py-4"
-                >
-                  <div
-                    className={cn(
-                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
-                      alert.severity === "critical"
-                        ? "bg-red-50 text-red-600"
-                        : alert.severity === "warning"
-                          ? "bg-amber-50 text-amber-600"
-                          : "bg-blue-50 text-blue-600",
-                    )}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-extrabold text-on-surface">
-                      {alert.title}
-                    </p>
-                    <p className="mt-1 text-xs font-medium text-on-surface-variant">
-                      {alert.description}
-                    </p>
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <span className="text-xs font-extrabold text-outline">
-                        {formatVnd(alert.cost_impact)}
-                      </span>
-                      <button className="text-xs font-extrabold text-primary">
-                        {alert.action}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <CardHeader
+            divider={false}
+            icon={FileBarChart}
+            title="Giá trị đơn và số đơn"
+          />
+          <div className="h-80 px-3 py-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={orderTrend}>
+                <defs>
+                  <linearGradient id="adminOrderValue" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stopColor="#5865e8" stopOpacity={0.3} />
+                    <stop offset="100%" stopColor="#5865e8" stopOpacity={0.04} />
+                  </linearGradient>
+                  <linearGradient id="adminOrderCount" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stopColor="#10b981" stopOpacity={0.24} />
+                    <stop offset="100%" stopColor="#10b981" stopOpacity={0.03} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" />
+                <XAxis
+                  axisLine={false}
+                  dataKey="day"
+                  interval={chartTickInterval}
+                  tickLine={false}
+                  tick={{ fill: "#767682", fontSize: 12, fontWeight: 700 }}
+                />
+                <YAxis
+                  yAxisId="value"
+                  axisLine={false}
+                  tickFormatter={(value) =>
+                    `${Number(value) === 0 ? "0" : formatNumber(Number(value))}tr`
+                  }
+                  tickLine={false}
+                  tick={{ fill: "#767682", fontSize: 12, fontWeight: 700 }}
+                  width={46}
+                />
+                <YAxis
+                  yAxisId="count"
+                  orientation="right"
+                  allowDecimals={false}
+                  hide
+                />
+                <RechartsTooltip
+                  formatter={(value, name, item) => {
+                    if (name === "Giá trị đơn") {
+                      const raw = (item?.payload as { rawValue?: number } | undefined)?.rawValue;
+                      return [
+                        raw !== undefined
+                          ? formatVnd(raw)
+                          : `${formatNumber(Number(value))} triệu`,
+                        name,
+                      ];
+                    }
+                    return [`${formatNumber(Number(value), 0)} đơn`, name];
+                  }}
+                />
+                <Area
+                  yAxisId="value"
+                  type="monotone"
+                  dataKey="orderValue"
+                  stroke="#5865e8"
+                  strokeWidth={3}
+                  fill="url(#adminOrderValue)"
+                  name="Giá trị đơn"
+                />
+                <Area
+                  yAxisId="count"
+                  type="monotone"
+                  dataKey="orders"
+                  stroke="#10b981"
+                  strokeWidth={2.5}
+                  fill="url(#adminOrderCount)"
+                  name="Số đơn"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="grid gap-3 border-t border-outline-variant px-5 py-4 text-xs font-bold text-outline sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-3 rounded-[6px] bg-surface-container-low px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: "#5865e8" }}
+                />
+                <span className="truncate">Giá trị đơn {dashboardRangeLabel.toLowerCase()}</span>
+              </span>
+              <span className="font-semibold text-on-surface">
+                {formatVnd(totalOrderValue)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-[6px] bg-surface-container-low px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: "#10b981" }}
+                />
+                <span className="truncate">Số đơn {dashboardRangeLabel.toLowerCase()}</span>
+              </span>
+              <span className="font-semibold text-on-surface">
+                {`${formatNumber(totalOrderCount, 0)} đơn`}
+              </span>
+            </div>
           </div>
         </Card>
-      </div>
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader title="Đơn gần đây" />
-          <div className="grid gap-3 p-5 md:grid-cols-2 xl:grid-cols-3">
-            {(dashboard?.recent_orders ?? []).map((order) => (
-              <div
-                key={order.id}
-                className="rounded-lg border border-outline-variant bg-surface-container-lowest p-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-extrabold text-on-surface">
-                      {order.ticket_no}
-                    </p>
-                    <p className="mt-1 text-xs font-semibold text-outline">
-                      {order.table_name} · {order.item_count} món
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      "badge",
-                      order.print_status === "printed"
-                        ? "badge-success"
-                        : "badge-warning",
-                    )}
-                  >
-                    {order.print_status === "printed" ? "Đã in" : "Chưa in"}
-                  </span>
-                </div>
-                <p className="mt-4 text-sm font-extrabold text-on-surface">
-                  {formatVnd(order.order_value)}
+        <Card className="flex flex-col">
+          <CardHeader
+            icon={Bell}
+            title="Cảnh báo vận hành"
+          />
+          <div className="grid grid-cols-3 gap-2 border-b border-outline-variant px-4 py-3">
+            <div className="flex items-center justify-between rounded-[6px] bg-surface-container-low px-2.5 py-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+                <i className="size-2 rounded-full bg-red-500" />
+                Nghiêm trọng
+              </span>
+              <strong className="text-xs font-bold text-on-surface">
+                {criticalAlertCount}
+              </strong>
+            </div>
+            <div className="flex items-center justify-between rounded-[6px] bg-surface-container-low px-2.5 py-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+                <i className="size-2 rounded-full bg-amber-500" />
+                Cảnh báo
+              </span>
+              <strong className="text-xs font-bold text-on-surface">
+                {warningAlertCount}
+              </strong>
+            </div>
+            <div className="flex items-center justify-between rounded-[6px] bg-surface-container-low px-2.5 py-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+                <i className="size-2 rounded-full bg-emerald-500" />
+                Sắp hết kho
+              </span>
+              <strong className="text-xs font-bold text-on-surface">
+                {dashboard?.kpis.low_stock_count ?? 0}
+              </strong>
+            </div>
+          </div>
+
+          <div className="flex flex-1 flex-col gap-2.5 p-4">
+            {sanitizedAlerts.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-[6px] border border-dashed border-outline-variant py-8 text-center">
+                <PackageCheck className="mb-2 h-7 w-7 text-emerald-600" />
+                <p className="text-sm font-semibold text-on-surface">
+                  Vận hành ổn định
                 </p>
-                <p className="mt-1 text-xs font-semibold text-on-surface-variant">
-                  {new Intl.DateTimeFormat("vi-VN", {
-                    day: "2-digit",
-                    month: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }).format(new Date(order.opened_at))}
+                <p className="mt-0.5 text-xs text-outline">
+                  Chưa có cảnh báo cần xử lý lúc này.
                 </p>
               </div>
-            ))}
-            {dashboard?.recent_orders.length === 0 && (
-              <p className="text-sm font-semibold text-on-surface-variant">
-                Chưa có đơn POS trong 7 ngày gần nhất.
-              </p>
-            )}
-          </div>
-        </Card>
-
-        <Card>
-          <CardHeader title="Nguyên liệu sắp hết" />
-          <div className="divide-y divide-outline-variant">
-            {(dashboard?.low_stock_items ?? []).map((ingredient) => (
-                <div key={ingredient.id} className="px-5 py-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-extrabold text-on-surface">
-                        {ingredient.name}
+            ) : (
+              sanitizedAlerts.map((alert) => {
+                const isCritical = alert.severity === "critical";
+                return (
+                  <div
+                    key={alert.id}
+                    className="flex items-start justify-between gap-3 rounded-[6px] border border-outline-variant bg-surface-container-lowest p-3 transition-colors hover:bg-surface-container-low/60"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "inline-flex items-center rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold",
+                            isCritical
+                              ? "bg-red-50 text-red-700"
+                              : "bg-amber-50 text-amber-700",
+                          )}
+                        >
+                          {isCritical ? "Nghiêm trọng" : "Cần kiểm tra"}
+                        </span>
+                        {alert.cost_impact > 0 && (
+                          <span className="text-[11px] font-semibold text-outline">
+                            {formatVnd(alert.cost_impact)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-[13px] font-semibold text-on-surface">
+                        {alert.title}
                       </p>
-                      <p className="mt-1 text-xs font-semibold text-outline">
-                        {formatNumber(ingredient.current_stock)} {ingredient.unit_symbol}
-                        {" / tối thiểu "}
-                        {formatNumber(ingredient.minimum_stock)} {ingredient.unit_symbol}
+                      <p className="mt-0.5 line-clamp-2 text-xs text-on-surface-variant">
+                        {alert.description}
                       </p>
                     </div>
-                    <StatusBadge status={ingredient.status} />
+                    <Link
+                      href={alert.targetHref}
+                      className="shrink-0 rounded-[6px] border border-outline-variant bg-surface px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/5"
+                    >
+                      {alert.action}
+                    </Link>
                   </div>
-                </div>
-              ))}
-            {dashboard?.low_stock_items.length === 0 && (
-              <p className="px-5 py-8 text-center text-sm font-semibold text-on-surface-variant">
-                Không có nguyên liệu dưới mức tối thiểu.
-              </p>
+                );
+              })
             )}
           </div>
         </Card>
       </div>
+
+      <div className="space-y-2.5">
+        <h2 className="text-base font-bold text-on-surface">Đơn gần đây</h2>
+        <Card>
+          <div className="border-b border-outline-variant">
+            <ListToolbar
+              value={recentOrderQuery}
+              onChange={setRecentOrderQuery}
+              placeholder="Tìm theo mã đơn (#1028), bàn hoặc món ăn..."
+              actions={
+                <DateRangePicker
+                  value={recentOrderDates}
+                  onChange={setRecentOrderDates}
+                />
+              }
+            />
+          </div>
+          <div className="px-3 pb-5 pt-3">
+            <div className="overflow-hidden rounded-[6px] border border-outline-variant">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-left text-[13px]">
+                <thead className="bg-surface-container-low text-xs uppercase tracking-wide text-outline">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Mã đơn</th>
+                    <th className="px-4 py-3 font-semibold">Bàn / Hình thức</th>
+                    <th className="px-4 py-3 font-semibold">Thời gian</th>
+                    <th className="px-4 py-3 font-semibold">Chi tiết món ăn</th>
+                    <th className="px-4 py-3 font-semibold">Thanh toán</th>
+                    <th className="px-4 py-3 text-right font-semibold">Tổng tiền</th>
+                    <th className="px-4 py-3 text-right font-semibold">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant">
+                  {pagedRecentOrders.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="px-4 py-10 text-center text-sm font-medium text-on-surface-variant"
+                      >
+                        Chưa có đơn phù hợp.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedRecentOrders.map((order) => {
+                      const paymentLabel =
+                        order.payment_method === "cash"
+                          ? "Tiền mặt"
+                          : order.payment_method === "qr"
+                            ? "QR chuyển khoản"
+                            : order.payment_method === "card"
+                              ? "Thẻ / POS"
+                              : "—";
+                      const isCompleted =
+                        order.status === "completed" ||
+                        (!order.status && order.print_status === "printed");
+                      const isCancelled = order.status === "cancelled";
+
+                      return (
+                        <tr
+                          key={order.id}
+                          onClick={() => setViewingOrder(order)}
+                          className="cursor-pointer transition-colors hover:bg-surface-container-low/60"
+                        >
+                          <td className="px-4 py-3 font-bold text-on-surface">
+                            {order.order_code || order.ticket_no}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-on-surface">
+                              {order.table_name}
+                            </div>
+                            {order.cashier_name && (
+                              <div className="text-xs text-outline">
+                                TN: {order.cashier_name}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-outline">
+                            {new Intl.DateTimeFormat("vi-VN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                            }).format(new Date(order.opened_at))}
+                          </td>
+                          <td className="px-4 py-3 text-on-surface-variant">
+                            {order.items_summary || `${order.item_count} món`}
+                          </td>
+                          <td className="px-4 py-3 text-on-surface-variant">
+                            {paymentLabel}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold text-on-surface">
+                            {formatVnd(order.order_value)}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded-[6px] px-2 py-0.5 text-xs font-semibold",
+                                isCancelled
+                                  ? "bg-red-50 text-red-700"
+                                  : isCompleted
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-700",
+                              )}
+                            >
+                              {isCancelled
+                                ? "Đã hủy"
+                                : isCompleted
+                                  ? "Đã thanh toán"
+                                  : "Đang phục vụ"}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+              </div>
+              <Pagination
+                page={safeRecentOrderPage}
+                totalPages={recentOrderTotalPages}
+                onPageChange={setRecentOrderPage}
+              />
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {viewingOrder && (
+        <Modal
+          open={Boolean(viewingOrder)}
+          title={`Chi tiết đơn hàng ${viewingOrder.order_code || viewingOrder.ticket_no}`}
+          onClose={() => setViewingOrder(null)}
+          size="sm"
+          footer={
+            <ActionButton onClick={() => setViewingOrder(null)}>
+              Đóng
+            </ActionButton>
+          }
+        >
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 rounded-[6px] border border-outline-variant bg-surface-container-low p-3 text-xs">
+              <div>
+                <span className="text-outline">Thời gian: </span>
+                <strong className="text-on-surface">
+                  {new Intl.DateTimeFormat("vi-VN", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    day: "2-digit",
+                    month: "2-digit",
+                    year: "numeric",
+                  }).format(new Date(viewingOrder.opened_at))}
+                </strong>
+              </div>
+              <div>
+                <span className="text-outline">Phục vụ: </span>
+                <strong className="text-on-surface">{viewingOrder.table_name}</strong>
+              </div>
+              <div>
+                <span className="text-outline">Thu ngân: </span>
+                <strong className="text-on-surface">
+                  {viewingOrder.cashier_name || "Thu ngân"}
+                </strong>
+              </div>
+              <div>
+                <span className="text-outline">Hình thức: </span>
+                <strong className="text-on-surface">
+                  {viewingOrder.payment_method === "cash"
+                    ? "Tiền mặt"
+                    : viewingOrder.payment_method === "qr"
+                      ? "Chuyển khoản QR"
+                      : viewingOrder.payment_method === "card"
+                        ? "Quẹt thẻ POS"
+                        : "Chưa thanh toán"}
+                </strong>
+              </div>
+            </div>
+
+            {viewingOrder.items && viewingOrder.items.length > 0 && (
+              <div className="max-h-48 overflow-y-auto rounded-[6px] border border-outline-variant">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-outline-variant bg-surface-container-low text-outline">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Món</th>
+                      <th className="px-2 py-2 text-center font-semibold">SL</th>
+                      <th className="px-3 py-2 text-right font-semibold">Thành tiền</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant">
+                    {viewingOrder.items.map((it, idx) => (
+                      <tr key={idx}>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-on-surface">{it.item_name}</div>
+                          {it.note && (
+                            <div className="text-[11px] italic text-red-600">- {it.note}</div>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 text-center">{it.quantity}</td>
+                        <td className="px-3 py-2 text-right font-semibold">
+                          {formatVnd(it.unit_price * it.quantity)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="space-y-1 rounded-[6px] border border-outline-variant bg-surface-container-low p-3 text-xs">
+              {viewingOrder.subtotal !== undefined && (
+                <div className="flex justify-between">
+                  <span className="text-outline">Tạm tính:</span>
+                  <strong>{formatVnd(viewingOrder.subtotal)}</strong>
+                </div>
+              )}
+              {(viewingOrder.discount_amt ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-600">
+                  <span>Khuyến mãi ({viewingOrder.discount_code || "Voucher"}):</span>
+                  <strong>-{formatVnd(viewingOrder.discount_amt ?? 0)}</strong>
+                </div>
+              )}
+              {viewingOrder.tax_amt !== undefined && (
+                <div className="flex justify-between">
+                  <span className="text-outline">Thuế VAT (10%):</span>
+                  <strong>{formatVnd(viewingOrder.tax_amt)}</strong>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-dashed border-outline-variant pt-1.5 text-sm font-bold">
+                <span>Tổng cộng:</span>
+                <span className="text-primary">{formatVnd(viewingOrder.order_value)}</span>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
     </PageShell>
   );
 }
@@ -1626,7 +2095,7 @@ export function FoodCostOverviewPage() {
                   </p>
                 </div>
                 <Link
-                  href="/food-cost/variance"
+                  href="/admin/food-cost/variance"
                   className="text-sm font-extrabold text-primary"
                 >
                   Xem xét
@@ -1983,7 +2452,7 @@ export function ActualVsTheoreticalPage() {
               </td>
               <td className="px-5 py-4">
                 <Link
-                  href="/food-cost/variance"
+                  href="/admin/food-cost/variance"
                   className="inline-flex items-center gap-2 text-sm font-extrabold text-primary"
                 >
                   Điều tra
@@ -2535,6 +3004,16 @@ export function StaffRolesPage() {
       return matchesSearch && matchesStatus;
     });
   }, [internalStaff, staffSearch, staffStatusFilter]);
+  const {
+    page: staffPage,
+    totalPages: staffTotalPages,
+    pageItems: paginatedInternalStaff,
+    setPage: setStaffPage,
+  } = useClientPagination(filteredInternalStaff);
+
+  useEffect(() => {
+    setStaffPage(1);
+  }, [setStaffPage, staffSearch, staffStatusFilter]);
 
   const activeInternalStaffCount = internalStaff.filter(
     (staff) => staff.activity_status === "active",
@@ -2954,7 +3433,7 @@ export function StaffRolesPage() {
               "Thao tác",
             ]}
           >
-            {filteredInternalStaff.map((staff) => (
+            {paginatedInternalStaff.map((staff) => (
               <tr key={staff.id} className="hover:bg-surface-container-low">
                 <td className="px-5 py-4">
                   <div className="flex items-center gap-3">
@@ -3043,6 +3522,7 @@ export function StaffRolesPage() {
               </tr>
             )}
           </SimpleTable>
+          <Pagination page={staffPage} totalPages={staffTotalPages} onPageChange={setStaffPage} />
         </Card>
         </>
       ) : (
@@ -3547,7 +4027,6 @@ export function StaffRolesPage() {
       <SideDrawer
         open={Boolean(permissionStaff)}
         title="Phân quyền nhân sự"
-        description="Chọn các chức năng mà nhân sự này được phép sử dụng trong hệ thống."
         onClose={closePermissionPanel}
         closeDisabled={isPermissionSaving}
         width="md"
@@ -3628,7 +4107,6 @@ export function StaffRolesPage() {
       <Modal
         open={Boolean(deletingStaff)}
         title="Xóa tài khoản nhân viên"
-        description="Nhân viên sẽ không còn đăng nhập được vào chi nhánh này."
         onClose={() => setDeletingStaff(null)}
         closeDisabled={Boolean(pendingStaffId)}
         footer={

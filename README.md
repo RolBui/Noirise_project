@@ -4,13 +4,12 @@ Noirise is a restaurant operations platform for menu management, POS ordering, k
 
 ## Repository layout
 
-| Path | Purpose |
-| --- | --- |
-| `front-end_Noirise` | One Next.js application for admin, POS, kitchen, inventory and staff workflows. |
-| `back-end_Noirise` | One FastAPI application with SQLAlchemy, PostgreSQL support, migrations and the assistant module. |
-| `foundation/packages/ui` | Shared UI primitives and design tokens. |
-| `scripts` | Cross-platform development, seed and test runners. |
-| `db-backups` | Local database backups; ignored by Git. |
+| Path                     | Purpose                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `front-end_Noirise`      | One Next.js application for admin, POS, kitchen, inventory and staff workflows.                   |
+| `back-end_Noirise`       | One FastAPI application with SQLAlchemy, PostgreSQL support, migrations and the assistant module. |
+| `front-end_Noirise/foundation/packages/ui` | Shared UI primitives and design tokens.                                                           |
+| `scripts`                | Cross-platform development, seed and test runners.                                                |
 
 ## Configuration
 

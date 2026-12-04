@@ -3,8 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-import httpx
-
 from app.assistant.config import Settings
 
 
@@ -68,6 +66,12 @@ class OpenAICompatibleProvider:
     async def complete(self, messages: list[dict[str, str]]) -> ProviderResponse:
         if not self.settings.provider_api_key:
             raise ProviderError("ASSISTANT_PROVIDER_API_KEY is not configured")
+        try:
+            import httpx
+        except ImportError as exc:
+            raise ProviderError(
+                "The OpenAI-compatible provider requires the optional httpx package."
+            ) from exc
 
         payload: dict[str, Any] = {
             "model": self.settings.model,

@@ -9,6 +9,7 @@ import {
   ReceiptText,
   Scale,
   Settings,
+  Tag,
   Trash2,
   UsersRound,
   UtensilsCrossed,
@@ -32,32 +33,33 @@ interface SidebarRoute {
 }
 
 const primaryRoutes: SidebarRoute[] = [
-  { name: "Tổng quan", path: "/", icon: LayoutDashboard },
-  { name: "Thực đơn", path: "/menu", icon: UtensilsCrossed },
+  { name: "Tổng quan", path: "/admin", icon: LayoutDashboard },
+  { name: "Thực đơn", path: "/admin/menu", icon: UtensilsCrossed },
+  { name: "Khuyến mãi", path: "/admin/promotions", icon: Tag },
 ];
 
 const foodCostRoutes: SidebarRoute[] = [
-  { name: "Tổng quan cost", path: "/food-cost", icon: BarChart3 },
-  { name: "Giá vốn món", path: "/food-cost/recipes", icon: ReceiptText },
-  { name: "Actual vs Theory", path: "/food-cost/variance", icon: Scale },
-  { name: "Hao hụt chi phí", path: "/food-cost/waste", icon: Trash2 },
-  { name: "Cảnh báo cost", path: "/food-cost/alerts", icon: Bell },
+  { name: "Tổng quan cost", path: "/admin/food-cost", icon: BarChart3 },
+  { name: "Giá vốn món", path: "/admin/food-cost/recipes", icon: ReceiptText },
+  { name: "Actual vs Theory", path: "/admin/food-cost/variance", icon: Scale },
+  { name: "Hao hụt chi phí", path: "/admin/food-cost/waste", icon: Trash2 },
+  { name: "Cảnh báo cost", path: "/admin/food-cost/alerts", icon: Bell },
 ];
 
 const controlRoutes: SidebarRoute[] = [
-  { name: "Nhân sự & quyền", path: "/staff", icon: UsersRound },
-  { name: "Cài đặt", path: "/settings", icon: Settings },
+  { name: "Nhân sự & quyền", path: "/admin/staff", icon: UsersRound },
+  { name: "Cài đặt", path: "/admin/settings", icon: Settings },
 ];
 
 function isRouteActive(pathname: string, routePath: string) {
-  if (routePath === "/") {
-    return pathname === "/";
+  if (routePath === "/admin") {
+    return pathname === "/admin";
   }
-  if (routePath === "/food-cost") {
-    return pathname === "/food-cost";
+  if (routePath === "/admin/food-cost") {
+    return pathname === "/admin/food-cost";
   }
-  if (routePath === "/settings") {
-    return pathname === "/settings";
+  if (routePath === "/admin/settings") {
+    return pathname === "/admin/settings";
   }
   return pathname === routePath || pathname.startsWith(`${routePath}/`);
 }
@@ -156,18 +158,22 @@ export function Sidebar({
     user?.role === "admin" || user?.permissions?.includes("menu.view");
   const canViewReports =
     user?.role === "admin" || user?.permissions?.includes("reports.view");
+  const canManagePromotions =
+    user?.role === "admin" || user?.permissions?.includes("promotion.manage");
   const canManageSettings =
     user?.role === "admin" || user?.permissions?.includes("branch.manage");
   const canViewStaff =
     user?.role === "admin" || user?.permissions?.includes("staff.view");
   const visiblePrimaryRoutes = primaryRoutes.filter(
-    (route) => route.path !== "/menu" || canViewMenu,
+    (route) =>
+      (route.path !== "/admin/menu" || canViewMenu) &&
+      (route.path !== "/admin/promotions" || canManagePromotions),
   );
   const visibleFoodCostRoutes = canViewReports ? foodCostRoutes : [];
   const visibleControlRoutes = controlRoutes.filter(
     (route) =>
-      (route.path !== "/staff" || canViewStaff) &&
-      (route.path !== "/settings" || canManageSettings),
+      (route.path !== "/admin/staff" || canViewStaff) &&
+      (route.path !== "/admin/settings" || canManageSettings),
   );
 
   return (
@@ -203,7 +209,7 @@ export function Sidebar({
           )}
         >
           <Link
-            href="/"
+            href="/admin"
             onClick={onMobileClose}
             aria-label="Trang tổng quan"
             className={cn(

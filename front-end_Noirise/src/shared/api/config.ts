@@ -1,7 +1,5 @@
 export function normalizeApiBaseUrl(value: string | undefined) {
-  const base = (value?.trim() || "/api/v1").replace(/\/$/, "");
-  if (base === "/api/v1") return base;
-  return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
+  return (value?.trim() || "/api").replace(/\/$/, "") || "/api";
 }
 
 export const API_BASE_URL = normalizeApiBaseUrl(

@@ -69,7 +69,7 @@ def resolve_purchase_order_line_ingredient(
     category_name = (
         (line.category_name or "").strip()
         or ((order.supplier.category or "").strip() if order.supplier else "")
-        or "Khác"
+        or "Chưa phân loại"
     )
     normalized_name = normalize_inventory_name(item_name)
     candidates = db.scalars(
@@ -243,12 +243,6 @@ def create_purchase_order(
                 status_code=400,
                 detail="Each purchase order line needs an ingredient or ingredient name",
             )
-        if ingredient is None and not category_name:
-            raise HTTPException(
-                status_code=400,
-                detail="Free-text purchase order lines need a category",
-            )
-
         unit = db.get(models.Unit, line_payload.unit_id) if line_payload.unit_id else None
         if unit is None and ingredient is not None:
             unit = ingredient.unit
@@ -293,7 +287,11 @@ def create_purchase_order(
             models.PurchaseOrderLine(
                 ingredient_id=ingredient.id if ingredient else None,
                 ingredient_name=ingredient.name if ingredient else ingredient_name,
-                category_name=ingredient.category if ingredient else category_name,
+                category_name=(
+                    ingredient.category
+                    if ingredient
+                    else (category_name or "Chưa phân loại")
+                ),
                 unit_id=unit.id if unit else None,
                 unit_name=(unit.symbol if unit else (line_payload.unit_name or "").strip()),
                 ordered_qty=line_payload.ordered_qty,

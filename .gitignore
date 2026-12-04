@@ -21,13 +21,11 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Local configuration and secrets
+# Local configuration and secrets (including .env.example / .env.sample)
 .env
+**/.env
 .env.*
-!.env.example
-!**/.env.example
-!.env.sample
-!**/.env.sample
+**/.env.*
 
 # Local data, logs, caches and generated reports
 *.db
@@ -46,6 +44,9 @@ reports/
 _legacy/
 db-backups/
 
+# Local fallback media; production images are stored in Cloudinary
+back-end_Noirise/media/
+
 # IDE and OS files
 .vscode/
 .idea/
@@ -60,10 +61,11 @@ AGENTS.md
 front-end_Noirise/README.md
 back-end_Noirise/README.md
 front-end_Noirise/plan.md
-foundation/design/
-foundation/docs/
-foundation/packages/README.md
-foundation/**/skills/
+back-end_Noirise/docs/
+front-end_Noirise/foundation/design/
+front-end_Noirise/foundation/docs/
+front-end_Noirise/foundation/packages/README.md
+front-end_Noirise/foundation/**/skills/
 
 # Development recordings and non-runtime skill material
 **/video-coding/

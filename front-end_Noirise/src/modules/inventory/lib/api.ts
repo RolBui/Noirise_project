@@ -2,8 +2,8 @@ import { API_BASE_URL } from "@/src/shared/api/config";
 
 export { API_BASE_URL } from "@/src/shared/api/config";
 
-const ACCESS_TOKEN_STORAGE_KEY = "kitchenflow-inventory-access-token";
-const AUTH_UNAUTHORIZED_EVENT = "kitchenflow-inventory:auth-unauthorized";
+const ACCESS_TOKEN_STORAGE_KEY = "noirise-access-token";
+const AUTH_UNAUTHORIZED_EVENT = "noirise:auth-unauthorized";
 
 export interface AuthUser {
   id: string;
@@ -13,6 +13,7 @@ export interface AuthUser {
   role: string;
   roleLabel: string;
   permissions?: string[];
+  workspaces?: string[];
   branchId?: string | null;
   branch?: string | null;
 }
@@ -872,7 +873,7 @@ export const authApi = {
     try {
       await apiPost<{ message: string }>("/auth/logout", {});
     } finally {
-      storeAccessToken(null);
+      notifyUnauthorized();
     }
   },
 };

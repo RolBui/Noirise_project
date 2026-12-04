@@ -1,193 +1,147 @@
-import React from "react";
-import { Tag, Check, Percent, Gift, Calendar, ArrowRight } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Calendar, Coins, Gift, Percent, Ticket, Utensils, X } from "lucide-react";
+import { ListToolbar, PageShell, Panel } from "@kitchenflow/ui";
+import type { PosPromotion } from "../../api";
 
-export interface PromotionItem {
-  id: string;
-  code: string;
-  title: string;
-  description: string;
-  type: "percentage" | "fixed";
-  value: number; // e.g. 10 for 10%, or 50000 for 50k
-  minOrderAmt: number;
-  validUntil: string;
-}
-
-export const AVAILABLE_PROMOTIONS: PromotionItem[] = [
-  {
-    id: "p1",
-    code: "VIP10",
-    title: "Khách hàng thân thiết VIP",
-    description: "Giảm 10% tổng hóa đơn cho khách thẻ VIP/hội viên.",
-    type: "percentage",
-    value: 10,
-    minOrderAmt: 100000,
-    validUntil: "Hôm nay",
-  },
-  {
-    id: "p2",
-    code: "HAPPY50K",
-    title: "Happy Hour Giờ Vàng",
-    description: "Giảm trực tiếp 50.000đ cho đơn hàng ăn trưa từ 300.000đ.",
-    type: "fixed",
-    value: 50000,
-    minOrderAmt: 300000,
-    validUntil: "11:00 - 14:00",
-  },
-  {
-    id: "p3",
-    code: "COMBO15",
-    title: "Ưu đãi tiệc gia đình / Nhóm",
-    description: "Giảm 15% khi tổng tiền đơn hàng đạt từ 800.000đ.",
-    type: "percentage",
-    value: 15,
-    minOrderAmt: 800000,
-    validUntil: "Hôm nay",
-  },
-  {
-    id: "p4",
-    code: "KHACHMOI",
-    title: "Chào mừng khách mới",
-    description: "Giảm 20.000đ cho khách hàng lần đầu trải nghiệm.",
-    type: "fixed",
-    value: 20000,
-    minOrderAmt: 150000,
-    validUntil: "Không giới hạn",
-  },
-];
+export type PromotionItem = PosPromotion;
 
 interface PromotionListProps {
+  promotions: PosPromotion[];
   currentOrderSubtotal: number;
   activePromoCode?: string;
-  onApplyPromotion: (promo: PromotionItem) => void;
+  onApplyPromotion: (code: string) => void;
   onRemovePromotion: () => void;
-  onSwitchToCatalog: () => void;
+}
+
+function formatVnd(value: number) {
+  return new Intl.NumberFormat("vi-VN", {
+    style: "currency", currency: "VND", maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function scheduleLabel(promotion: PosPromotion) {
+  if (promotion.start_time || promotion.end_time) {
+    return `${promotion.start_time || "00:00"} – ${promotion.end_time || "23:59"}`;
+  }
+  if (promotion.ends_at) {
+    return `Đến ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short" }).format(new Date(promotion.ends_at))}`;
+  }
+  return "Đang áp dụng";
+}
+
+function benefitLabel(promotion: PosPromotion) {
+  if (promotion.discount_type === "percentage") return `Giảm ${promotion.discount_value}%`;
+  if (promotion.discount_type === "fixed") return `Giảm ${formatVnd(promotion.discount_value)}`;
+  if (promotion.gift_items.length) {
+    return `Tặng ${promotion.gift_items.map((item) => `${item.quantity}x ${item.menu_item_name}`).join(", ")}`;
+  }
+  return `Tặng ${promotion.discount_value || 1} món / đồ uống`;
 }
 
 export const PromotionList: React.FC<PromotionListProps> = ({
-  currentOrderSubtotal,
-  activePromoCode,
-  onApplyPromotion,
-  onRemovePromotion,
-  onSwitchToCatalog,
+  promotions, currentOrderSubtotal, activePromoCode, onApplyPromotion, onRemovePromotion,
 }) => {
-  const formatVnd = (val: number) => {
-    return new Intl.NumberFormat("vi-VN", {
-      style: "currency",
-      currency: "VND",
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
+  const [typedCode, setTypedCode] = useState("");
+  const normalizedTypedCode = typedCode.trim().toUpperCase();
+  const hasOrder = currentOrderSubtotal > 0;
+  const matchingTypedPromotion = useMemo(
+    () => promotions.find((promotion) => promotion.code === normalizedTypedCode),
+    [normalizedTypedCode, promotions],
+  );
 
   return (
-    <div className="pos-promo-container">
-      <div className="pos-promo-header">
-        <div>
-          <h1 className="pos-catalog-title">Chương trình khuyến mãi</h1>
-          <p style={{ margin: "4px 0 0 0", color: "#888c94", fontSize: "13.5px" }}>
-            Tra cứu ưu đãi đang hiệu lực và chọn áp dụng trực tiếp vào đơn hàng hiện tại.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="pos-btn-back-catalog"
-          onClick={onSwitchToCatalog}
-        >
-          <span>Quay lại Thực đơn</span>
-          <ArrowRight size={15} />
-        </button>
-      </div>
-
-      {activePromoCode && (
-        <div className="pos-promo-active-banner">
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <span className="badge">ĐANG ÁP DỤNG</span>
-            <strong>Mã: {activePromoCode}</strong>
+    <div
+      className="pos-history-container pos-promotion-page"
+      style={{ padding: 0, flex: 1, minHeight: 0 }}
+    >
+      <PageShell title="Chương trình khuyến mãi">
+        <Panel className="pos-order-history-panel">
+          <div className="border-b border-outline-variant">
+            <ListToolbar
+              value={typedCode}
+              onChange={(value) => setTypedCode(value.toUpperCase())}
+              placeholder="Nhập mã khuyến mãi"
+              actions={(
+                <button
+                  type="button"
+                  className="pos-promo-apply-btn"
+                  disabled={!hasOrder || !matchingTypedPromotion}
+                  onClick={() => matchingTypedPromotion && onApplyPromotion(matchingTypedPromotion.code)}
+                >
+                  Áp dụng
+                </button>
+              )}
+            />
           </div>
-          <button
-            type="button"
-            className="pos-btn-remove-promo"
-            onClick={onRemovePromotion}
-          >
-            Gỡ khuyến mãi
-          </button>
-        </div>
-      )}
 
-      {/* Grid of promotions */}
-      <div className="pos-promo-grid">
-        {AVAILABLE_PROMOTIONS.map((promo) => {
-          const isApplied = activePromoCode === promo.code;
-          const isEligible = currentOrderSubtotal >= promo.minOrderAmt;
+          <div className="pos-promo-panel-body">
 
-          return (
-            <div
-              key={promo.id}
-              className={`pos-promo-card ${isApplied ? "applied" : ""} ${!isEligible ? "disabled" : ""}`}
-            >
-              <div className="pos-promo-card-left">
-                <div className="pos-promo-icon-box">
-                  {promo.type === "percentage" ? (
-                    <Percent size={24} />
-                  ) : (
-                    <Gift size={24} />
-                  )}
-                </div>
-              </div>
-
-              <div className="pos-promo-card-content">
-                <div className="pos-promo-top-tags">
-                  <span className="pos-promo-code-tag">{promo.code}</span>
-                  <span className="pos-promo-time">
-                    <Calendar size={12} /> {promo.validUntil}
-                  </span>
-                </div>
-
-                <h3 className="pos-promo-name">{promo.title}</h3>
-                <p className="pos-promo-desc">{promo.description}</p>
-
-                <div className="pos-promo-condition">
-                  <span>Điều kiện: Đơn từ {formatVnd(promo.minOrderAmt)}</span>
-                  {currentOrderSubtotal > 0 && !isEligible && (
-                    <small style={{ color: "#ef4444", fontWeight: 600 }}>
-                      (Còn thiếu {formatVnd(promo.minOrderAmt - currentOrderSubtotal)})
-                    </small>
-                  )}
-                </div>
-
-                <div className="pos-promo-footer">
-                  <span className="pos-promo-discount-val">
-                    {promo.type === "percentage"
-                      ? `Giảm ${promo.value}%`
-                      : `Giảm ${formatVnd(promo.value)}`}
-                  </span>
-
-                  {isApplied ? (
-                    <button
-                      type="button"
-                      className="pos-promo-apply-btn applied"
-                      onClick={onRemovePromotion}
-                    >
-                      <Check size={14} />
-                      Đã áp dụng
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="pos-promo-apply-btn"
-                      disabled={currentOrderSubtotal > 0 && !isEligible}
-                      onClick={() => onApplyPromotion(promo)}
-                    >
-                      Áp dụng mã
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+          <div className="pos-promo-grid">
+            {promotions.map((promotion) => {
+              const isApplied = activePromoCode === promotion.code;
+              const isEligible = hasOrder && currentOrderSubtotal >= promotion.min_order_amt;
+              return (
+                <article key={promotion.id} className={`pos-promo-card ${isApplied ? "applied" : ""} ${!isEligible ? "disabled" : ""}`}>
+                  <div className="pos-promo-voucher-top">
+                    <span className="pos-promo-voucher-watermark" aria-hidden="true">
+                      {promotion.discount_type === "percentage" ? <Percent size={54} /> : <Gift size={54} />}
+                    </span>
+                    <span className="pos-promo-voucher-kicker">
+                      {promotion.discount_type === "percentage" ? <Percent size={13} /> : <Gift size={13} />}
+                      PHIẾU ƯU ĐÃI
+                    </span>
+                    <div className="pos-promo-voucher-hero">{benefitLabel(promotion)}</div>
+                  </div>
+                  <div className="pos-promo-ticket-divider" aria-hidden="true">
+                    <span className="pos-promo-notch left" />
+                    <span className="pos-promo-dash" />
+                    <span className="pos-promo-notch right" />
+                  </div>
+                  <div className="pos-promo-card-content">
+                    <div className="pos-promo-top-tags">
+                      <span className="pos-promo-code-tag">{promotion.code}</span>
+                      <span className="pos-promo-time"><Calendar size={11} />{scheduleLabel(promotion)}</span>
+                    </div>
+                    <h3 className="pos-promo-name" title={promotion.name}>{promotion.name}</h3>
+                    <div className="pos-promo-condition">
+                      <span className="pos-promo-meta-row">
+                        <Coins size={12} />
+                        Đơn từ {formatVnd(promotion.min_order_amt)}
+                      </span>
+                      {!hasOrder ? (
+                        <small className="pos-promo-meta-row">
+                          <Utensils size={12} />
+                          Thêm món để áp dụng
+                        </small>
+                      ) : !isEligible ? (
+                        <small className="pos-promo-meta-row text-red-600">
+                          <Utensils size={12} />
+                          Thiếu {formatVnd(promotion.min_order_amt - currentOrderSubtotal)}
+                        </small>
+                      ) : null}
+                    </div>
+                    <div className="pos-promo-footer">
+                      {isApplied ? (
+                        <button type="button" className="pos-promo-apply-btn applied w-full" onClick={onRemovePromotion}>
+                          <X size={14} />
+                          Hủy áp dụng
+                        </button>
+                      ) : (
+                        <button type="button" className="pos-promo-apply-btn w-full" disabled={!isEligible} onClick={() => onApplyPromotion(promotion.code)}>
+                          <Ticket size={14} />
+                          Áp dụng mã
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {!promotions.length && <div className="pos-promo-empty">Hiện chưa có chương trình khuyến mãi nào đang hiệu lực.</div>}
+          </div>
+        </Panel>
+      </PageShell>
     </div>
   );
 };
-

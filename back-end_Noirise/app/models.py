@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -39,6 +39,32 @@ class DiningArea(Base):
 
     branch: Mapped[Branch] = relationship()
     tables: Mapped[list["DiningTable"]] = relationship(back_populates="area")
+    floor_plan: Mapped["FloorPlan | None"] = relationship(
+        back_populates="area", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class FloorPlan(Base):
+    __tablename__ = "floor_plans"
+    __table_args__ = (
+        UniqueConstraint("area_id", name="uq_floor_plan_area"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    branch_id: Mapped[str] = mapped_column(ForeignKey("branches.id"), nullable=False)
+    area_id: Mapped[str] = mapped_column(ForeignKey("dining_areas.id"), nullable=False)
+    canvas_width: Mapped[int] = mapped_column(Integer, default=1200)
+    canvas_height: Mapped[int] = mapped_column(Integer, default=720)
+    entrance_x: Mapped[float] = mapped_column(Float, default=48.0)
+    entrance_y: Mapped[float] = mapped_column(Float, default=320.0)
+    entrance_rotation: Mapped[float] = mapped_column(Float, default=0.0)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    branch: Mapped[Branch] = relationship()
+    area: Mapped[DiningArea] = relationship(back_populates="floor_plan")
 
 
 class DiningTable(Base):
@@ -53,9 +79,16 @@ class DiningTable(Base):
     code: Mapped[str] = mapped_column(String(40), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     capacity: Mapped[int] = mapped_column(Integer, default=2)
+    shape: Mapped[str] = mapped_column(String(24), default="rectangle")
+    position_x: Mapped[float] = mapped_column(Float, default=120.0)
+    position_y: Mapped[float] = mapped_column(Float, default=100.0)
+    width: Mapped[float] = mapped_column(Float, default=136.0)
+    height: Mapped[float] = mapped_column(Float, default=84.0)
+    rotation: Mapped[float] = mapped_column(Float, default=0.0)
     status: Mapped[str] = mapped_column(String(40), default="available")
     table_type: Mapped[str] = mapped_column(String(40), default="permanent")
     service_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    cleaning_required: Mapped[bool] = mapped_column(Boolean, default=False)
     temporary_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
     display_order: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -67,6 +100,9 @@ class DiningTable(Base):
     branch: Mapped[Branch] = relationship()
     area: Mapped[DiningArea] = relationship(back_populates="tables")
     sessions: Mapped[list["DiningTableSession"]] = relationship(
+        back_populates="table"
+    )
+    session_links: Mapped[list["SessionTable"]] = relationship(
         back_populates="table"
     )
 
@@ -85,6 +121,7 @@ class DiningTableSession(Base):
     guest_phone: Mapped[str | None] = mapped_column(String(40))
     server_name: Mapped[str | None] = mapped_column(String(120))
     note: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1)
     opened_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -94,6 +131,53 @@ class DiningTableSession(Base):
 
     branch: Mapped[Branch] = relationship()
     table: Mapped[DiningTable] = relationship(back_populates="sessions")
+    table_links: Mapped[list["SessionTable"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+
+
+class SessionTable(Base):
+    __tablename__ = "session_tables"
+    __table_args__ = (
+        Index(
+            "uq_active_session_table_assignment",
+            "table_id",
+            unique=True,
+            sqlite_where=text("released_at IS NULL"),
+            postgresql_where=text("released_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    branch_id: Mapped[str] = mapped_column(ForeignKey("branches.id"), nullable=False)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("dining_table_sessions.id"), nullable=False
+    )
+    table_id: Mapped[str] = mapped_column(
+        ForeignKey("dining_tables.id"), nullable=False
+    )
+    allocated_guests: Mapped[int] = mapped_column(Integer, default=1)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    session: Mapped[DiningTableSession] = relationship(back_populates="table_links")
+    table: Mapped[DiningTable] = relationship(back_populates="session_links")
+
+
+class TableEvent(Base):
+    __tablename__ = "table_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    branch_id: Mapped[str] = mapped_column(ForeignKey("branches.id"), nullable=False)
+    session_id: Mapped[str | None] = mapped_column(
+        ForeignKey("dining_table_sessions.id")
+    )
+    table_id: Mapped[str | None] = mapped_column(ForeignKey("dining_tables.id"))
+    event_type: Mapped[str] = mapped_column(String(60), nullable=False)
+    old_data: Mapped[dict | None] = mapped_column(JSON)
+    new_data: Mapped[dict | None] = mapped_column(JSON)
+    performed_by: Mapped[str] = mapped_column(String(120), default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class Unit(Base):
@@ -1039,9 +1123,16 @@ class PosOrder(Base):
     subtotal: Mapped[float] = mapped_column(Float, default=0)
     discount_amt: Mapped[float] = mapped_column(Float, default=0)
     discount_code: Mapped[str | None] = mapped_column(String(80))
+    promotion_id: Mapped[str | None] = mapped_column(ForeignKey("promotions.id"))
+    promotion_name: Mapped[str | None] = mapped_column(String(160))
     tax_amt: Mapped[float] = mapped_column(Float, default=0)
     total_amt: Mapped[float] = mapped_column(Float, default=0)
     payment_method: Mapped[str | None] = mapped_column(String(40))
+    payment_status: Mapped[str] = mapped_column(String(40), default="unpaid")
+    cash_received_amount: Mapped[float | None] = mapped_column(Float)
+    cash_change_amount: Mapped[float | None] = mapped_column(Float)
+    payment_reference: Mapped[str | None] = mapped_column(String(120))
+    payment_requested_at: Mapped[datetime | None] = mapped_column(DateTime)
     cashier_name: Mapped[str] = mapped_column(String(120), default="Thu ngân")
     cancel_reason: Mapped[str | None] = mapped_column(String(255))
     note: Mapped[str | None] = mapped_column(Text)
@@ -1051,6 +1142,60 @@ class PosOrder(Base):
     items: Mapped[list[PosOrderItem]] = relationship(
         back_populates="order", cascade="all, delete-orphan"
     )
+
+
+class Promotion(Base):
+    __tablename__ = "promotions"
+    __table_args__ = (
+        UniqueConstraint("branch_id", "code", name="uq_promotion_branch_code"),
+        Index("ix_promotions_branch_status", "branch_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    branch_id: Mapped[str] = mapped_column(ForeignKey("branches.id"), nullable=False)
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    discount_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    discount_value: Mapped[float] = mapped_column(Float, nullable=False)
+    gift_items_json: Mapped[str | None] = mapped_column(Text)
+    max_discount_amt: Mapped[float | None] = mapped_column(Float)
+    min_order_amt: Mapped[float] = mapped_column(Float, default=0)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime)
+    start_time: Mapped[str | None] = mapped_column(String(5))
+    end_time: Mapped[str | None] = mapped_column(String(5))
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    usage_limit: Mapped[int | None] = mapped_column(Integer)
+    usage_count: Mapped[int] = mapped_column(Integer, default=0)
+    applies_dine_in: Mapped[bool] = mapped_column(Boolean, default=True)
+    applies_takeaway: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    branch: Mapped[Branch] = relationship()
+
+
+class PromotionRedemption(Base):
+    __tablename__ = "promotion_redemptions"
+    __table_args__ = (UniqueConstraint("order_id", name="uq_promotion_redemption_order"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    branch_id: Mapped[str] = mapped_column(ForeignKey("branches.id"), nullable=False)
+    promotion_id: Mapped[str] = mapped_column(ForeignKey("promotions.id"), nullable=False)
+    order_id: Mapped[str] = mapped_column(ForeignKey("pos_orders.id"), nullable=False)
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    promotion_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    subtotal_amt: Mapped[float] = mapped_column(Float, default=0)
+    discount_amt: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="applied")
+    applied_by: Mapped[str | None] = mapped_column(String(120))
+    applied_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    branch: Mapped[Branch] = relationship()
+    promotion: Mapped[Promotion] = relationship()
+    order: Mapped[PosOrder] = relationship()
 
 
 class PosOrderItem(Base):
@@ -1067,4 +1212,27 @@ class PosOrderItem(Base):
 
     order: Mapped[PosOrder] = relationship(back_populates="items")
     menu_item: Mapped[MenuItem | None] = relationship()
+
+
+class PosPayment(Base):
+    __tablename__ = "pos_payments"
+    __table_args__ = (
+        UniqueConstraint("payment_code", name="uq_pos_payment_code"),
+        UniqueConstraint("sepay_transaction_id", name="uq_pos_payment_sepay_transaction"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    order_id: Mapped[str] = mapped_column(ForeignKey("pos_orders.id"), nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), default="sepay")
+    payment_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    expected_amount: Mapped[float] = mapped_column(Float, nullable=False)
+    received_amount: Mapped[float | None] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(40), default="pending")
+    sepay_transaction_id: Mapped[str | None] = mapped_column(String(80))
+    sepay_reference_code: Mapped[str | None] = mapped_column(String(120))
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    order: Mapped[PosOrder] = relationship()
 

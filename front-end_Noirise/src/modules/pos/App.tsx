@@ -6,56 +6,64 @@ import {
   IconButton,
   LoginShell,
   Modal,
-  PageShell,
-  Panel,
   SelectInput,
   TextAreaInput,
   TextInput,
 } from "@kitchenflow/ui";
 import { toast } from "react-toastify";
 import {
-  Armchair,
   CheckCircle2,
-  ChevronLeft,
   CircleAlert,
-  Clock3,
-  DoorOpen,
-  Edit3,
   Eye,
   EyeOff,
-  Filter,
   Loader2,
-  MapPin,
   Plus,
-  Search,
-  ShoppingBag,
   Trash2,
-  UsersRound,
 } from "lucide-react";
 import {
   cancelPosOrder,
-  createKitchenTicket,
+  cancelSepayPayment,
+  checkoutTableSession,
+  checkinPosTable,
+  closeTableSession,
+  createKitchenTickets,
+  createPosArea,
   createPosOrder,
   createTemporaryTable,
-  closeTableSession,
   deletePosTable,
   getAccessToken,
   getActiveOrderByTable,
   getPosBootstrap,
+  getSepayPayment,
+  markTableCleaned,
   me,
   listPosOrders,
   login,
+  listActivePosPromotions,
   logout,
+  openPosTable,
   payPosOrder,
-  saveTableSession,
+  requestSessionPayment,
+  quotePosPromotion,
+  reservePosTable,
+  resumeSessionOrdering,
+  saveAreaLayout,
+  startSepayPayment,
+  transferTableSession,
   updatePosTable,
+  updateSessionGuests,
   updateTableShift,
   type AuthUser,
   type PosMenuCategory,
   type PosDiningTable,
   type PosDiningArea,
   type PosOrderBackendDto,
+  type PosPromotion,
+  type PosPromotionQuote,
+  type PosTableShape,
+  type SepayPaymentDto,
 } from "./api";
+import { formatVietnamDate, formatVietnamTime } from "./date-time";
 
 function hasPermission(user: AuthUser, permission: string) {
   return user.role === "admin" || user.permissions?.includes(permission) === true;
@@ -69,7 +77,7 @@ import { OrderPanel } from "./components/pos/OrderPanel";
 import { type CartLineItem } from "./components/pos/OrderItem";
 import { PrintReceiptModal } from "./components/pos/PrintReceiptModal";
 import { OrderHistory, type CompletedOrder } from "./components/pos/OrderHistory";
-import { PromotionList, type PromotionItem } from "./components/pos/PromotionList";
+import { PromotionList } from "./components/pos/PromotionList";
 import { FloatingOrderButton } from "./components/pos/FloatingOrderButton";
 import {
   PosSettings,
@@ -77,29 +85,14 @@ import {
   DEFAULT_CONFIG,
 } from "./components/pos/PosSettings";
 import { CheckoutModal } from "./components/pos/CheckoutModal";
+import { SepayPaymentModal } from "./components/pos/SepayPaymentModal";
+import { TableManagementView } from "./components/pos/TableManagementView";
+import { type FloorPlanSaveInput } from "./components/pos/FloorPlanCanvas";
 
 type Notice = { kind: "success" | "error"; message: string } | null;
-type TableStatusFilter = "all" | PosDiningTable["status"];
 
 const TAKEOUT_KEY = "__takeout__";
 const terminalId = process.env.NEXT_PUBLIC_TERMINAL_ID || "pos-counter-1";
-
-const tableStatusLabels: Record<PosDiningTable["status"], string> = {
-  available: "Trống",
-  occupied: "Đang phục vụ",
-  reserved: "Đã đặt",
-  dirty: "Chờ dọn",
-  disabled: "Tạm khóa",
-};
-
-const statusFilters: Array<{ value: TableStatusFilter; label: string }> = [
-  { value: "all", label: "Tất cả" },
-  { value: "available", label: "Trống" },
-  { value: "occupied", label: "Đang phục vụ" },
-  { value: "reserved", label: "Đã đặt" },
-  { value: "dirty", label: "Chờ dọn" },
-  { value: "disabled", label: "Tạm đóng" },
-];
 
 function normalizeText(value: string) {
   return value
@@ -268,8 +261,15 @@ export default function App() {
   const [notice, setNotice] = useState<Notice>(null);
 
   // New features state: Promotions, Checkout, History, Settings
-  const [appliedPromo, setAppliedPromo] = useState<PromotionItem | null>(null);
+  const [promotions, setPromotions] = useState<PosPromotion[]>([]);
+  const [promotionCodes, setPromotionCodes] = useState<Record<string, string | undefined>>({});
+  const [promotionQuotes, setPromotionQuotes] = useState<Record<string, PosPromotionQuote & { signature: string }>>({});
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [checkoutExistingOrderId, setCheckoutExistingOrderId] = useState<string | null>(null);
+  const [isSepayPaymentOpen, setIsSepayPaymentOpen] = useState(false);
+  const [sepayPayment, setSepayPayment] = useState<SepayPaymentDto | null>(null);
+  const [qrPaymentForPrint, setQrPaymentForPrint] = useState<SepayPaymentDto | null>(null);
+  const [isPaymentWorking, setIsPaymentWorking] = useState(false);
   const [reprintOrder, setReprintOrder] = useState<CompletedOrder | null>(null);
   const [terminalConfig, setTerminalConfig] = useState<TerminalConfig>(() => {
     if (typeof window !== "undefined") {
@@ -300,47 +300,37 @@ export default function App() {
     [TAKEOUT_KEY]: [],
   });
 
-  // Table map filtering
-  const [tableQuery, setTableQuery] = useState("");
-  const [tableArea, setTableArea] = useState("Tất cả khu vực");
-  const [tableStatus, setTableStatus] = useState<TableStatusFilter>("all");
-  const [manageMode, setManageMode] = useState(false);
-  const [tableFilterOpen, setTableFilterOpen] = useState(false);
-  const [detailTableId, setDetailTableId] = useState("");
+  // Table management forms
   const [editingTableId, setEditingTableId] = useState("");
   const [showTemporaryForm, setShowTemporaryForm] = useState(false);
   const [working, setWorking] = useState(false);
+  const [tablePendingCancellation, setTablePendingCancellation] =
+    useState<PosDiningTable | null>(null);
   const [temporaryForm, setTemporaryForm] = useState({
     area_id: "",
     name: "",
-    capacity: 2,
+    capacity: 4,
+    shape: "rectangle" as PosTableShape,
     table_type: "temporary" as PosDiningTable["table_type"],
   });
   const [editForm, setEditForm] = useState({
     area_id: "",
     name: "",
-    capacity: 2,
+    capacity: 4,
+    shape: "rectangle" as PosTableShape,
     table_type: "permanent" as PosDiningTable["table_type"],
   });
-  const [sessionForm, setSessionForm] = useState({
-    covers: 1,
-    guest_name: "",
-    guest_phone: "",
-    server_name: "",
-    note: "",
-  });
+  const [newAreaNameInline, setNewAreaNameInline] = useState("Sảnh chính");
 
   // Helper to map backend order DTO to CompletedOrder interface
   const mapBackendOrder = (dto: PosOrderBackendDto): CompletedOrder => {
     return {
       id: dto.id,
       code: dto.order_code,
+      tableId: dto.table_id,
       tableName: dto.table_name,
       orderType: dto.order_type,
-      createdAt: new Date(dto.created_at).toLocaleTimeString("vi-VN", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }) + ` · ${new Date(dto.created_at).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" })}`,
+      createdAt: `${formatVietnamTime(dto.created_at)} · ${formatVietnamDate(dto.created_at)}`,
       cashierName: dto.cashier_name,
       subtotal: dto.subtotal,
       taxAmt: dto.tax_amt,
@@ -348,6 +338,9 @@ export default function App() {
       discountCode: dto.discount_code || undefined,
       totalAmt: dto.total_amt,
       paymentMethod: dto.payment_method,
+      cashReceivedAmount: dto.cash_received_amount,
+      cashChangeAmount: dto.cash_change_amount,
+      paymentReference: dto.payment_reference,
       status: dto.status,
       cancelReason: dto.cancel_reason || undefined,
       note: dto.note || undefined,
@@ -378,29 +371,32 @@ export default function App() {
   // Current active draft key based on selected table
   const activeDraftKey = selectedTableId || TAKEOUT_KEY;
   const currentCartItems = drafts[activeDraftKey] || [];
+  const activePromotionCode = promotionCodes[activeDraftKey];
+  const cartSignature = useMemo(
+    () => currentCartItems.map((item) => `${item.product.id}:${item.qty}:${item.product.price}`).join("|"),
+    [currentCartItems],
+  );
 
   // Load live data from Backend API
   const loadPosData = async () => {
     setLoading(true);
     try {
-      const [bootstrap, backendOrders] = await Promise.all([
+      const [bootstrap, backendOrders, activePromotions] = await Promise.all([
         getPosBootstrap(),
         listPosOrders().catch(() => []),
+        listActivePosPromotions().catch(() => []),
       ]);
       setTables(bootstrap.tables || []);
       setAreas(bootstrap.areas || []);
       setMenuCategories(bootstrap.menu_categories || []);
       setCanManageShiftTables(bootstrap.can_manage_shift_tables);
       setCompletedOrders(backendOrders.map(mapBackendOrder));
-      setTables(bootstrap.tables || []);
-      setAreas(bootstrap.areas || []);
-      setMenuCategories(bootstrap.menu_categories || []);
-      setCanManageShiftTables(bootstrap.can_manage_shift_tables);
+      setPromotions(activePromotions);
 
       if (bootstrap.areas && bootstrap.areas[0]) {
         setTemporaryForm((prev) => ({
           ...prev,
-          area_id: bootstrap.areas[0].id,
+          area_id: prev.area_id || bootstrap.areas[0].id,
         }));
       }
 
@@ -430,6 +426,82 @@ export default function App() {
 
   useEffect(() => {
     if (user && hasPermission(user, "pos.view")) void loadPosData();
+  }, [user]);
+
+  useEffect(() => {
+    if (!activePromotionCode || !currentCartItems.length) return;
+    let cancelled = false;
+    void quotePosPromotion({
+      code: activePromotionCode,
+      order_type: selectedTableId ? "dine_in" : "takeaway",
+      items: currentCartItems.map((line) => ({
+        menu_item_id: line.product.id,
+        item_name: line.product.name,
+        quantity: line.qty,
+        unit_price: line.product.price,
+        note: line.note,
+      })),
+    }).then((quote) => {
+      if (!cancelled) {
+        setPromotionQuotes((current) => ({ ...current, [activeDraftKey]: { ...quote, signature: cartSignature } }));
+      }
+    }).catch((error) => {
+      if (!cancelled) {
+        setPromotionQuotes((current) => {
+          const next = { ...current };
+          delete next[activeDraftKey];
+          return next;
+        });
+        setPromotionCodes((current) => ({ ...current, [activeDraftKey]: undefined }));
+        setNotice({ kind: "error", message: error instanceof Error ? error.message : "Không thể áp dụng khuyến mãi." });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [activeDraftKey, activePromotionCode, cartSignature, currentCartItems, selectedTableId]);
+
+  useEffect(() => {
+    if (!user || !hasPermission(user, "pos.view")) return;
+    const syncTables = () => {
+      void getPosBootstrap()
+        .then((bootstrap) => {
+          setTables(bootstrap.tables || []);
+          setAreas(bootstrap.areas || []);
+        })
+        .catch(() => {
+          // Silent background refresh
+        });
+    };
+    const interval = window.setInterval(syncTables, 30_000);
+    window.addEventListener("focus", syncTables);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", syncTables);
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || activeNavTab !== "promotion") return;
+    void listActivePosPromotions()
+      .then(setPromotions)
+      .catch(() => {
+        setNotice({ kind: "error", message: "Không tải được chương trình khuyến mãi." });
+      });
+  }, [activeNavTab, user]);
+
+  useEffect(() => {
+    if (!user || !hasPermission(user, "pos.view")) return;
+    const syncPromotions = () => {
+      void listActivePosPromotions().then(setPromotions).catch(() => {
+        // Keep automatic badge refresh silent; opening the Promotions page
+        // continues to report an actionable error if it cannot load.
+      });
+    };
+    const interval = window.setInterval(syncPromotions, 60_000);
+    window.addEventListener("focus", syncPromotions);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", syncPromotions);
+    };
   }, [user]);
 
   useEffect(() => {
@@ -526,36 +598,37 @@ export default function App() {
     );
   }, [currentCartItems]);
 
-  const discountAmount = useMemo(() => {
-    if (!appliedPromo) return 0;
-    if (cartSubtotal < appliedPromo.minOrderAmt) return 0;
-    if (appliedPromo.type === "percentage") {
-      return Math.round((cartSubtotal * appliedPromo.value) / 100);
+  const activePromotion = useMemo(
+    () => promotions.find((promotion) => promotion.code === activePromotionCode) ?? null,
+    [promotions, activePromotionCode],
+  );
+  const activePromoGiftSummary = useMemo(() => {
+    if (!activePromotion || activePromotion.discount_type !== "free_item") return undefined;
+    if (activePromotion.gift_items.length > 0) {
+      return activePromotion.gift_items
+        .map((item) => `${item.quantity}x ${item.menu_item_name}`)
+        .join(", ");
     }
-    return Math.min(appliedPromo.value, cartSubtotal);
-  }, [cartSubtotal, appliedPromo]);
+    return `${activePromotion.discount_value || 1} món / đồ uống`;
+  }, [activePromotion]);
 
+  const activePromotionQuote = promotionQuotes[activeDraftKey]?.signature === cartSignature
+    ? promotionQuotes[activeDraftKey]
+    : undefined;
+  const discountAmount = activePromotionQuote?.discount_amt ?? 0;
   const discountedSubtotal = Math.max(0, cartSubtotal - discountAmount);
-  const cartTax = Math.round(discountedSubtotal * 0.1);
-  const cartTotal = discountedSubtotal + cartTax;
+  const cartTax = activePromotionQuote?.tax_amt ?? Math.round(discountedSubtotal * 0.1);
+  const cartTotal = activePromotionQuote?.total_amt ?? discountedSubtotal + cartTax;
 
-  // Checkout completion handler
-  const handleCompleteCheckout = async (
-    method: "cash" | "qr" | "card",
-    receivedCash?: number,
-  ) => {
+  const handleApplyPromotion = async (code: string) => {
+    if (!currentCartItems.length) {
+      setNotice({ kind: "error", message: "Vui lòng thêm món trước khi áp dụng khuyến mãi." });
+      return;
+    }
     try {
-      const created = await createPosOrder({
-        table_id: selectedTable?.id,
-        table_name: selectedTable?.name || "Khách mang về",
-        order_type: selectedTable ? "dine_in" : "takeaway",
-        subtotal: cartSubtotal,
-        discount_amt: discountAmount,
-        discount_code: appliedPromo?.code,
-        tax_amt: cartTax,
-        total_amt: cartTotal,
-        payment_method: method,
-        status: "completed",
+      const quote = await quotePosPromotion({
+        code,
+        order_type: selectedTableId ? "dine_in" : "takeaway",
         items: currentCartItems.map((line) => ({
           menu_item_id: line.product.id,
           item_name: line.product.name,
@@ -564,23 +637,180 @@ export default function App() {
           note: line.note,
         })),
       });
+      setPromotionCodes((current) => ({ ...current, [activeDraftKey]: quote.promotion?.code }));
+      setPromotionQuotes((current) => ({ ...current, [activeDraftKey]: { ...quote, signature: cartSignature } }));
+      setNotice({ kind: "success", message: `Đã áp dụng mã "${quote.promotion?.code}".` });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Mã khuyến mãi không hợp lệ." });
+    }
+  };
 
-      const newOrder = mapBackendOrder(created);
-      setCompletedOrders((prev) => [newOrder, ...prev]);
+  const handleRemovePromotion = () => {
+    setPromotionCodes((current) => ({ ...current, [activeDraftKey]: undefined }));
+    setPromotionQuotes((current) => {
+      const next = { ...current };
+      delete next[activeDraftKey];
+      return next;
+    });
+    setNotice({ kind: "success", message: "Đã gỡ mã khuyến mãi." });
+  };
 
-      // If at dining table, close the active table session
-      if (selectedTableId) {
-        try {
-          await closeTableSession(selectedTableId);
-          await loadPosData();
-        } catch {
-          // ignore
+  useEffect(() => {
+    const orderId = sepayPayment?.order_id;
+    if (!orderId || sepayPayment.status !== "pending") return;
+
+    let active = true;
+    const checkPayment = async () => {
+      try {
+        const currentPayment = await getSepayPayment(orderId);
+        if (!active) return;
+        setSepayPayment(currentPayment);
+
+        if (currentPayment.status !== "paid" || !currentPayment.order) return;
+
+        const paidOrder = mapBackendOrder(currentPayment.order);
+        setCompletedOrders((previous) => [
+          paidOrder,
+          ...previous.filter((order) => order.id !== paidOrder.id),
+        ]);
+        setDrafts((previous) => ({ ...previous, [activeDraftKey]: [] }));
+        setPromotionCodes((current) => ({ ...current, [activeDraftKey]: undefined }));
+        setPromotionQuotes((current) => {
+          const next = { ...current };
+          delete next[activeDraftKey];
+          return next;
+        });
+        setSelectedTableId("");
+        setIsCheckoutOpen(false);
+        setIsSepayPaymentOpen(false);
+        setSepayPayment(null);
+        setQrPaymentForPrint(null);
+        void loadPosData();
+        setNotice({
+          kind: "success",
+          message: `Đã nhận thanh toán QR cho đơn ${paidOrder.code}.`,
+        });
+        if (terminalConfig.autoPrintOnPayment) {
+          setReprintOrder(paidOrder);
+          setIsReceiptOpen(true);
         }
+      } catch {
+        // The POS keeps polling while the payment modal is open.
+      }
+    };
+
+    void checkPayment();
+    const timer = window.setInterval(() => void checkPayment(), 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [activeDraftKey, sepayPayment?.order_id, sepayPayment?.status, terminalConfig.autoPrintOnPayment]);
+
+  const handleCompleteCheckout = async (
+    method: "cash" | "qr" | "card",
+    receivedCash?: number,
+    cardReference?: string,
+  ) => {
+    try {
+      if (method === "qr" && sepayPayment?.status === "pending") {
+        setIsCheckoutOpen(false);
+        setIsSepayPaymentOpen(true);
+        return;
+      }
+
+      let created: PosOrderBackendDto;
+      if (sepayPayment?.status === "pending" && sepayPayment.order) {
+        await cancelSepayPayment(sepayPayment.order_id);
+        created = sepayPayment.order;
+        setSepayPayment(null);
+        setQrPaymentForPrint(null);
+      } else if (checkoutExistingOrderId) {
+        if (sepayPayment?.order?.id === checkoutExistingOrderId) {
+          created = sepayPayment.order;
+        } else {
+          const existing = selectedTableId
+            ? await getActiveOrderByTable(selectedTableId)
+            : null;
+          if (existing && existing.id === checkoutExistingOrderId) {
+            created = existing;
+          } else {
+            created = await createPosOrder({
+            table_id: selectedTable?.id,
+            table_name: selectedTable?.name || "Khách mang về",
+            order_type: selectedTable ? "dine_in" : "takeaway",
+            discount_code: activePromotionCode,
+            payment_method: method,
+            status: "serving",
+            items: currentCartItems.map((line) => ({
+              menu_item_id: line.product.id,
+              item_name: line.product.name,
+              quantity: line.qty,
+              unit_price: line.product.price,
+              note: line.note,
+            })),
+            });
+          }
+        }
+      } else {
+        created = await createPosOrder({
+          table_id: selectedTable?.id,
+          table_name: selectedTable?.name || "Khách mang về",
+          order_type: selectedTable ? "dine_in" : "takeaway",
+          discount_code: activePromotionCode,
+          payment_method: method,
+          status: "serving",
+          items: currentCartItems.map((line) => ({
+            menu_item_id: line.product.id,
+            item_name: line.product.name,
+            quantity: line.qty,
+            unit_price: line.product.price,
+            note: line.note,
+          })),
+        });
+      }
+
+      if (method === "qr") {
+        const payment = await startSepayPayment(created.id);
+        setCheckoutExistingOrderId(created.id);
+        setSepayPayment(payment);
+        setQrPaymentForPrint(payment);
+        setIsCheckoutOpen(false);
+        setIsSepayPaymentOpen(true);
+        setIsReceiptOpen(true);
+        void fetchOrdersFromBackend();
+        setNotice({
+          kind: "success",
+          message: "Đã tạo mã QR. Hệ thống đang chờ SePay xác nhận giao dịch.",
+        });
+        return;
+      }
+
+      const settled = await payPosOrder(created.id, {
+        payment_method: method,
+        cash_received_amount: method === "cash" ? receivedCash : undefined,
+        card_reference: method === "card" ? cardReference : undefined,
+      });
+      const newOrder = mapBackendOrder(settled);
+      setCompletedOrders((prev) => [
+        newOrder,
+        ...prev.filter((ord) => ord.id !== newOrder.id),
+      ]);
+
+      // Refresh table status (backend transitions table session to 'paid')
+      if (selectedTableId) {
+        await loadPosData();
       }
 
       // Clear current order draft & active table
       setDrafts((prev) => ({ ...prev, [activeDraftKey]: [] }));
-      setAppliedPromo(null);
+      setPromotionCodes((current) => ({ ...current, [activeDraftKey]: undefined }));
+      setPromotionQuotes((current) => {
+        const next = { ...current };
+        delete next[activeDraftKey];
+        return next;
+      });
+      setCheckoutExistingOrderId(null);
       if (selectedTableId) {
         setSelectedTableId("");
       }
@@ -602,6 +832,36 @@ export default function App() {
         kind: "error",
         message: err instanceof Error ? err.message : "Chưa hoàn tất thanh toán.",
       });
+    }
+  };
+
+  const handleCancelSepayPayment = async () => {
+    if (!sepayPayment || sepayPayment.status !== "pending") return;
+    if (!window.confirm("Hủy yêu cầu QR này? Khách sẽ không thể dùng mã QR hiện tại để thanh toán.")) return;
+    setIsPaymentWorking(true);
+    try {
+      const cancelled = await cancelSepayPayment(sepayPayment.order_id);
+      setSepayPayment(cancelled);
+      setNotice({ kind: "success", message: "Đã hủy yêu cầu QR. Bạn có thể chọn phương thức thanh toán khác." });
+    } catch (err) {
+      setNotice({ kind: "error", message: err instanceof Error ? err.message : "Không thể hủy yêu cầu QR." });
+    } finally {
+      setIsPaymentWorking(false);
+    }
+  };
+
+  const handleRetrySepayPayment = async () => {
+    if (!sepayPayment) return;
+    setIsPaymentWorking(true);
+    try {
+      const payment = await startSepayPayment(sepayPayment.order_id);
+      setSepayPayment(payment);
+      setQrPaymentForPrint(payment);
+      setIsReceiptOpen(true);
+    } catch (err) {
+      setNotice({ kind: "error", message: err instanceof Error ? err.message : "Không thể tạo QR mới." });
+    } finally {
+      setIsPaymentWorking(false);
     }
   };
 
@@ -645,8 +905,8 @@ export default function App() {
     setSubmitting(true);
     try {
       const sourceOrderId = `${terminalId}-${Date.now()}-${crypto.randomUUID().slice(0, 4)}`;
-      const [ticket, order] = await Promise.all([
-        createKitchenTicket({
+      const [ticketBatch, order] = await Promise.all([
+        createKitchenTickets({
           source_order_id: sourceOrderId,
           table_id: selectedTable?.id,
           table_name: selectedTable?.name || "Khách mang về",
@@ -666,11 +926,7 @@ export default function App() {
           table_id: selectedTable?.id,
           table_name: selectedTable?.name || "Khách mang về",
           order_type: selectedTable ? "dine_in" : "takeaway",
-          subtotal: cartSubtotal,
-          discount_amt: discountAmount,
-          discount_code: appliedPromo?.code,
-          tax_amt: cartTax,
-          total_amt: cartTotal,
+          discount_code: activePromotionCode,
           status: "serving",
           note: orderNote.trim() || undefined,
           items: currentCartItems.map((line) => ({
@@ -701,7 +957,7 @@ export default function App() {
               ? {
                   ...t,
                   status: "occupied",
-                  active_ticket_count: (t.active_ticket_count || 0) + 1,
+                  active_ticket_count: (t.active_ticket_count || 0) + ticketBatch.tickets.length,
                 }
               : t,
           ),
@@ -710,7 +966,7 @@ export default function App() {
 
       setNotice({
         kind: "success",
-        message: `Đã gửi đơn #${ticket.ticket_no} sang màn hình bếp (${selectedTable?.name || "Mang về"})!`,
+        message: `Đã gửi ${ticketBatch.tickets.length} phiếu món sang màn hình bếp (${selectedTable?.name || "Mang về"})!`,
       });
     } catch (reason) {
       setNotice({
@@ -726,21 +982,8 @@ export default function App() {
   };
 
   // Table management helpers
-  const detailTable =
-    tables.find((table) => table.id === detailTableId) || null;
   const editingTable =
     tables.find((table) => table.id === editingTableId) || null;
-
-  useEffect(() => {
-    if (!detailTable) return;
-    setSessionForm({
-      covers: detailTable.session?.covers || Math.min(detailTable.capacity, 1),
-      guest_name: detailTable.session?.guest_name || "",
-      guest_phone: detailTable.session?.guest_phone || "",
-      server_name: detailTable.session?.server_name || "",
-      note: detailTable.session?.note || "",
-    });
-  }, [detailTableId, detailTable?.session?.id]);
 
   useEffect(() => {
     if (!editingTable) return;
@@ -748,50 +991,342 @@ export default function App() {
       area_id: editingTable.area_id,
       name: editingTable.name,
       capacity: editingTable.capacity,
+      shape: editingTable.shape || "rectangle",
       table_type: editingTable.table_type,
     });
-  }, [editingTableId]);
+  }, [editingTable, editingTableId]);
 
-  const areaNames = useMemo(
-    () => [
-      "Tất cả khu vực",
-      ...Array.from(new Set(tables.map((table) => table.area_name))),
-    ],
-    [tables],
-  );
+  const replaceTableInState = (updated: PosDiningTable) => {
+    setTables((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
+  };
 
-  const filteredTables = useMemo(() => {
-    const normalizedQuery = normalizeText(tableQuery.trim());
-    return tables.filter((table) => {
-      if (!manageMode && !table.service_active) return false;
-      const matchesArea =
-        tableArea === "Tất cả khu vực" || table.area_name === tableArea;
-      const matchesStatus =
-        tableStatus === "all" || table.status === tableStatus;
-      const matchesQuery =
-        !normalizedQuery ||
-        normalizeText(`${table.name} ${table.area_name}`).includes(
-          normalizedQuery,
-        );
-      return matchesArea && matchesStatus && matchesQuery;
-    });
-  }, [tableArea, manageMode, tableQuery, tableStatus, tables]);
-
-  const countTableStatus = (target: PosDiningTable["status"]) =>
-    tables.filter((table) => table.service_active && table.status === target)
-      .length;
-  const activeTables = tables.filter((table) => table.service_active);
-
-  const runTableAction = async (action: () => Promise<void>, close = false) => {
+  const runTableAction = async (action: () => Promise<void>) => {
     setWorking(true);
     try {
       await action();
-      if (close) setDetailTableId("");
-    } catch {
-      // Handled
+    } catch (reason) {
+      setNotice({
+        kind: "error",
+        message:
+          reason instanceof Error
+            ? reason.message
+            : "Không thể thực hiện thao tác với bàn.",
+      });
     } finally {
       setWorking(false);
     }
+  };
+
+  const hydrateTableDraftFromBackend = async (table: PosDiningTable) => {
+    setSelectedTableId(table.id);
+    try {
+      const existingOrder = await getActiveOrderByTable(table.id);
+      if (
+        existingOrder &&
+        existingOrder.items &&
+        existingOrder.items.length > 0
+      ) {
+        const existingDraft = drafts[table.id] || [];
+        if (existingDraft.length === 0) {
+          const loadedLines: CartLineItem[] = existingOrder.items.map((it) => {
+            const matchedProduct = products.find(
+              (p) => p.id === it.menu_item_id || p.name === it.item_name,
+            );
+            return {
+              product: matchedProduct || {
+                id: it.menu_item_id || it.id,
+                name: it.item_name,
+                category: "Đang phục vụ",
+                price: it.unit_price,
+                image: "",
+              },
+              qty: it.quantity,
+              note: it.note || undefined,
+            };
+          });
+          setDrafts((prev) => ({ ...prev, [table.id]: loadedLines }));
+        }
+        return existingOrder;
+      }
+    } catch {
+      // Ignore transient fetch errors
+    }
+    return null;
+  };
+
+  const handleOpenTableAction = async (
+    table: PosDiningTable,
+    payload: {
+      guest_count: number;
+      guest_name?: string;
+      guest_phone?: string;
+      note?: string;
+    },
+  ) => {
+    await runTableAction(async () => {
+      const updated = await openPosTable(table.id, {
+        ...payload,
+        server_name: user?.fullName,
+      });
+      replaceTableInState(updated);
+      setSelectedTableId(updated.id);
+      setNotice({
+        kind: "success",
+        message: `Đã mở ${updated.name} cho ${payload.guest_count} khách.`,
+      });
+    });
+  };
+
+  const handleReserveTableAction = async (
+    table: PosDiningTable,
+    payload: {
+      guest_count: number;
+      guest_name: string;
+      guest_phone?: string;
+      note?: string;
+    },
+  ) => {
+    await runTableAction(async () => {
+      const updated = await reservePosTable(table.id, {
+        ...payload,
+        server_name: user?.fullName,
+      });
+      replaceTableInState(updated);
+      setNotice({
+        kind: "success",
+        message: `Đã giữ chỗ ${updated.name} cho ${payload.guest_name}.`,
+      });
+    });
+  };
+
+  const handleCheckinReservedTableAction = async (table: PosDiningTable) => {
+    await runTableAction(async () => {
+      const updated = await checkinPosTable(table.id);
+      replaceTableInState(updated);
+      setSelectedTableId(updated.id);
+      setNotice({
+        kind: "success",
+        message: `${updated.name} đã nhận khách đặt trước.`,
+      });
+    });
+  };
+
+  const handleQuickStartOrderAction = async (table: PosDiningTable) => {
+    await runTableAction(async () => {
+      let current = table;
+      if (!table.session) {
+        current = await openPosTable(table.id, {
+          guest_count: Math.min(2, Math.max(1, table.capacity)),
+          server_name: user?.fullName,
+        });
+        replaceTableInState(current);
+      }
+      await hydrateTableDraftFromBackend(current);
+      setActiveNavTab("menus");
+      setIsOrderPanelOpen(true);
+    });
+  };
+
+  const handleSelectForOrderingAction = async (table: PosDiningTable) => {
+    await hydrateTableDraftFromBackend(table);
+    setActiveNavTab("menus");
+    setIsOrderPanelOpen(true);
+  };
+
+  const handleAdjustGuestsAction = async (
+    table: PosDiningTable,
+    delta: number,
+  ) => {
+    if (!table.session) return;
+    await runTableAction(async () => {
+      const updated = await updateSessionGuests(table.session!.id, {
+        delta,
+        version: table.session!.version,
+      });
+      replaceTableInState(updated);
+    });
+  };
+
+  const handleTransferTableAction = async (
+    sourceTable: PosDiningTable,
+    targetTableId: string,
+  ) => {
+    if (!sourceTable.session) return;
+    await runTableAction(async () => {
+      const res = await transferTableSession(sourceTable.session!.id, {
+        target_table_id: targetTableId,
+        version: sourceTable.session!.version,
+      });
+      setTables((prev) =>
+        prev.map((item) => {
+          if (item.id === res.source_table.id) return res.source_table;
+          if (item.id === res.target_table.id) return res.target_table;
+          return item;
+        }),
+      );
+      setDrafts((prev) => {
+        const movedDraft = prev[sourceTable.id] || [];
+        if (movedDraft.length === 0) return prev;
+        return {
+          ...prev,
+          [targetTableId]: [...(prev[targetTableId] || []), ...movedDraft],
+          [sourceTable.id]: [],
+        };
+      });
+      if (selectedTableId === sourceTable.id) {
+        setSelectedTableId(res.target_table.id);
+      }
+      await fetchOrdersFromBackend();
+      setNotice({
+        kind: "success",
+        message: `Đã chuyển bàn sang ${res.target_table.name}. ${res.source_table.name} chuyển sang Chờ dọn.`,
+      });
+    });
+  };
+
+  const handleRequestPaymentAction = async (table: PosDiningTable) => {
+    if (!table.session) return;
+    await runTableAction(async () => {
+      const updated = await requestSessionPayment(
+        table.session!.id,
+        table.session!.version,
+      );
+      replaceTableInState(updated);
+      setNotice({
+        kind: "success",
+        message: `${updated.name} đã chuyển sang Chờ thanh toán.`,
+      });
+    });
+  };
+
+  const handleResumeOrderingAction = async (table: PosDiningTable) => {
+    if (!table.session) return;
+    await runTableAction(async () => {
+      const updated = await resumeSessionOrdering(
+        table.session!.id,
+        table.session!.version,
+      );
+      replaceTableInState(updated);
+      setNotice({
+        kind: "success",
+        message: `${updated.name} đã quay lại trạng thái Đang phục vụ.`,
+      });
+    });
+  };
+
+  const handleOpenCheckoutForTableAction = async (table: PosDiningTable) => {
+    await runTableAction(async () => {
+      const existing = await hydrateTableDraftFromBackend(table);
+      setCheckoutExistingOrderId(existing?.id ?? null);
+      setIsCheckoutOpen(true);
+    });
+  };
+
+  const handleCheckoutTableAction = async (table: PosDiningTable) => {
+    if (!table.session) return;
+    await runTableAction(async () => {
+      const updated = await checkoutTableSession(
+        table.session!.id,
+        table.session!.version,
+      );
+      replaceTableInState(updated);
+      setDrafts((prev) => ({ ...prev, [table.id]: [] }));
+      if (selectedTableId === table.id) {
+        setSelectedTableId("");
+      }
+      setNotice({
+        kind: "success",
+        message: `Đã xác nhận trả ${updated.name}. Bàn chuyển sang trạng thái Chờ dọn.`,
+      });
+    });
+  };
+
+  const handleCancelEmptyTableAction = async (table: PosDiningTable) => {
+    if (!table.session) return;
+    setTablePendingCancellation(table);
+  };
+
+  const handleConfirmCancelEmptyTableAction = async () => {
+    const table = tablePendingCancellation;
+    if (!table?.session) return;
+    await runTableAction(async () => {
+      const updated = await closeTableSession(table.id);
+      replaceTableInState(updated);
+      setDrafts((prev) => ({ ...prev, [table.id]: [] }));
+      if (selectedTableId === table.id) {
+        setSelectedTableId("");
+      }
+      setTablePendingCancellation(null);
+      setNotice({
+        kind: "success",
+        message: `Đã hủy mở ${updated.name}; bàn sẵn sàng đón khách mới.`,
+      });
+    });
+  };
+
+  const handleMarkCleanedAction = async (table: PosDiningTable) => {
+    await runTableAction(async () => {
+      const updated = await markTableCleaned(table.id);
+      replaceTableInState(updated);
+      setNotice({
+        kind: "success",
+        message: `${updated.name} đã dọn xong và sẵn sàng đón khách.`,
+      });
+    });
+  };
+
+  const handleToggleServiceActiveAction = async (
+    table: PosDiningTable,
+    active: boolean,
+  ) => {
+    await runTableAction(async () => {
+      const updated = await updateTableShift(table.id, {
+        service_active: active,
+      });
+      replaceTableInState(updated);
+      setNotice({
+        kind: "success",
+        message: active
+          ? `Đã mở lại ${updated.name}.`
+          : `Đã tạm khóa ${updated.name}.`,
+      });
+    });
+  };
+
+  const handleSaveAreaLayoutAction = async (
+    areaId: string,
+    payload: FloorPlanSaveInput,
+  ) => {
+    await runTableAction(async () => {
+      const res = await saveAreaLayout(areaId, payload);
+      setAreas((prev) =>
+        prev.map((area) =>
+          area.id === areaId ? { ...area, floor_plan: res.floor_plan } : area,
+        ),
+      );
+      setTables((prev) => {
+        const byId = new Map(res.tables.map((t) => [t.id, t]));
+        return prev.map((item) => byId.get(item.id) ?? item);
+      });
+      setNotice({
+        kind: "success",
+        message: "Đã lưu sơ đồ mặt bằng 2D.",
+      });
+    });
+  };
+
+  const handleCreateAreaAction = async (name: string) => {
+    await runTableAction(async () => {
+      const created = await createPosArea({ name });
+      setAreas((prev) => [...prev, created]);
+      setTemporaryForm((prev) => ({ ...prev, area_id: created.id }));
+      setNotice({
+        kind: "success",
+        message: `Đã tạo khu vực "${created.name}".`,
+      });
+    });
   };
 
   const handleLogout = async () => {
@@ -825,8 +1360,21 @@ export default function App() {
         activeTab={activeNavTab}
         onSelectTab={(tab) => {
           setActiveNavTab(tab);
+          if (tab === "tables" || tab === "history" || tab === "settings") {
+            setIsSidebarCollapsed(true);
+            setIsOrderPanelOpen(false);
+            if (tab === "history") {
+              void fetchOrdersFromBackend();
+            }
+          } else if (tab === "promotion") {
+            setIsSidebarCollapsed(true);
+            setIsOrderPanelOpen(true);
+          } else if (tab === "menus") {
+            setIsOrderPanelOpen(true);
+          }
         }}
-        tableCount={tables.length || 12}
+        reservedTableCount={tables.filter((table) => table.status === "reserved").length}
+        promotionCount={promotions.length}
         isCollapsed={isSidebarCollapsed}
       />
 
@@ -845,279 +1393,40 @@ export default function App() {
 
         {/* Content switch between Table Map and Catalog */}
         {activeNavTab === "tables" ? (
-          // TABLE MAP VIEW (Integrated with live backend tables)
-          <div style={{ padding: "20px 24px", overflowY: "auto", flex: 1 }}>
-            <PageShell
-              title="Sơ đồ bàn nhà hàng"
-              actions={
-                canManageShiftTables ? (
-                  <ActionButton
-                    variant="primary"
-                    onClick={() => setManageMode((current) => !current)}
-                  >
-                    <Edit3 size={16} />
-                    <span>{manageMode ? "Xong cấu hình bàn" : "Quản lý bàn"}</span>
-                  </ActionButton>
-                ) : null
-              }
-            >
-              <section className="pos-metric-grid">
-                <article
-                  className={`kf-metric-card-interactive ${tableStatus === "all" ? "active" : ""}`}
-                  onClick={() => setTableStatus("all")}
-                >
-                  <span>Bàn mở hôm nay</span>
-                  <strong className="kf-tone--neutral">{activeTables.length || 12}</strong>
-                </article>
-                <article
-                  className={`kf-metric-card-interactive ${tableStatus === "available" ? "active" : ""}`}
-                  onClick={() => setTableStatus("available")}
-                >
-                  <span>Trống</span>
-                  <strong className="kf-tone--success">{countTableStatus("available") || 10}</strong>
-                </article>
-                <article
-                  className={`kf-metric-card-interactive ${tableStatus === "occupied" ? "active" : ""}`}
-                  onClick={() => setTableStatus("occupied")}
-                >
-                  <span>Đang phục vụ</span>
-                  <strong className="kf-tone--primary">{countTableStatus("occupied") || 2}</strong>
-                </article>
-                <article
-                  className={`kf-metric-card-interactive ${tableStatus === "reserved" ? "active" : ""}`}
-                  onClick={() => setTableStatus("reserved")}
-                >
-                  <span>Đã đặt</span>
-                  <strong className="kf-tone--warning">{countTableStatus("reserved")}</strong>
-                </article>
-              </section>
-
-              <Panel>
-                <div className="table-map-toolbar">
-                  <label className="search">
-                    <Search size={18} />
-                    <input
-                      value={tableQuery}
-                      onChange={(event) => setTableQuery(event.target.value)}
-                      placeholder="Tìm số bàn hoặc khu vực..."
-                    />
-                  </label>
-                  <div className="table-filter-control">
-                    <button
-                      className={`filter-trigger ${tableFilterOpen ? "active" : ""}`}
-                      onClick={() => setTableFilterOpen((current) => !current)}
-                      type="button"
-                    >
-                      <Filter size={17} />
-                      Bộ lọc
-                    </button>
-                  </div>
-                  {manageMode && (
-                    <button
-                      className="add-temporary-button"
-                      onClick={() => setShowTemporaryForm(true)}
-                      type="button"
-                    >
-                      <Plus size={17} />
-                      Thêm bàn
-                    </button>
-                  )}
-                </div>
-
-                <div className="floor-grid">
-                  {(filteredTables.length > 0
-                    ? filteredTables
-                    : [
-                        {
-                          id: "tbl-1",
-                          name: "Bàn 01",
-                          area_name: "Tầng 1",
-                          capacity: 4,
-                          status: "available" as const,
-                          service_active: true,
-                          active_ticket_count: 0,
-                          current_total: 0,
-                          table_type: "permanent" as const,
-                          code: "T01",
-                          area_id: "a1",
-                          session: null,
-                        },
-                        {
-                          id: "tbl-2",
-                          name: "Bàn 02",
-                          area_name: "Tầng 1",
-                          capacity: 2,
-                          status: "occupied" as const,
-                          service_active: true,
-                          active_ticket_count: 1,
-                          current_total: 125000,
-                          table_type: "permanent" as const,
-                          code: "T02",
-                          area_id: "a1",
-                          session: {
-                            id: "s1",
-                            covers: 2,
-                            guest_name: "Anh Minh",
-                            guest_phone: null,
-                            server_name: "Alex",
-                            note: null,
-                            opened_at: new Date().toISOString(),
-                          },
-                        },
-                        {
-                          id: "tbl-3",
-                          name: "Bàn 03",
-                          area_name: "Tầng 1",
-                          capacity: 6,
-                          status: "available" as const,
-                          service_active: true,
-                          active_ticket_count: 0,
-                          current_total: 0,
-                          table_type: "permanent" as const,
-                          code: "T03",
-                          area_id: "a1",
-                          session: null,
-                        },
-                        {
-                          id: "tbl-4",
-                          name: "Bàn 04",
-                          area_name: "Sân trước",
-                          capacity: 4,
-                          status: "available" as const,
-                          service_active: true,
-                          active_ticket_count: 0,
-                          current_total: 0,
-                          table_type: "permanent" as const,
-                          code: "T04",
-                          area_id: "a2",
-                          session: null,
-                        },
-                        {
-                          id: "tbl-5",
-                          name: "Bàn 05",
-                          area_name: "Sân trước",
-                          capacity: 4,
-                          status: "available" as const,
-                          service_active: true,
-                          active_ticket_count: 0,
-                          current_total: 0,
-                          table_type: "permanent" as const,
-                          code: "T05",
-                          area_id: "a2",
-                          session: null,
-                        },
-                        {
-                          id: "tbl-6",
-                          name: "Bàn 06",
-                          area_name: "Tầng 2",
-                          capacity: 8,
-                          status: "reserved" as const,
-                          service_active: true,
-                          active_ticket_count: 0,
-                          current_total: 0,
-                          table_type: "permanent" as const,
-                          code: "T06",
-                          area_id: "a3",
-                          session: null,
-                        },
-                      ]
-                  ).map((table) => {
-                    const tableDraft = drafts[table.id] || [];
-                    const itemCount = tableDraft.reduce(
-                      (sum, line) => sum + line.qty,
-                      0,
-                    );
-                    const draftTotal = tableDraft.reduce(
-                      (sum, line) => sum + line.qty * line.product.price,
-                      0,
-                    );
-                    const isCurrent = selectedTableId === table.id;
-
-                    return (
-                      <button
-                        className={`floor-table status-${table.status} ${isCurrent ? "selected-active" : ""}`}
-                        key={table.id}
-                        onClick={async () => {
-                          if (manageMode) {
-                            setEditingTableId(table.id);
-                            return;
-                          }
-                          setSelectedTableId(isCurrent ? "" : table.id);
-                          setActiveNavTab("menus");
-
-                          if (
-                            !isCurrent &&
-                            table.status === "occupied" &&
-                            (!drafts[table.id] || drafts[table.id].length === 0)
-                          ) {
-                            try {
-                              const activeOrd = await getActiveOrderByTable(table.id);
-                              if (activeOrd && activeOrd.items && activeOrd.items.length > 0) {
-                                const loadedLines: CartLineItem[] = activeOrd.items.map((it) => {
-                                  const found = products.find((p) => p.id === it.menu_item_id);
-                                  return {
-                                    product: found || {
-                                      id: it.menu_item_id || it.id,
-                                      name: it.item_name,
-                                      category: "Đang phục vụ",
-                                      price: it.unit_price,
-                                      image: "",
-                                    },
-                                    qty: it.quantity,
-                                    note: it.note || undefined,
-                                  };
-                                });
-                                setDrafts((prev) => ({ ...prev, [table.id]: loadedLines }));
-                              }
-                            } catch {
-                              // ignore
-                            }
-                          }
-                        }}
-                        type="button"
-                      >
-                        <span className="table-card-top">
-                          <span className="table-status">
-                            <i />
-                            {tableStatusLabels[table.status]}
-                          </span>
-                        </span>
-                        <strong>{table.name}</strong>
-                        <span className="table-meta">
-                          <MapPin size={14} />
-                          {table.area_name}
-                        </span>
-                        <span className="table-meta">
-                          <UsersRound size={14} />
-                          {table.session?.covers || table.capacity}{" "}
-                          {table.session ? "khách đang ngồi" : "khách tối đa"}
-                        </span>
-
-                        {itemCount > 0 && (
-                          <span className="draft-summary">
-                            <span>{itemCount} món đang chọn</span>
-                            <strong>{formatVnd(draftTotal)}</strong>
-                          </span>
-                        )}
-
-                        <span
-                          style={{
-                            marginTop: "8px",
-                            fontSize: "12px",
-                            color: isCurrent ? "#2e7d32" : "#f05256",
-                            fontWeight: 700,
-                          }}
-                        >
-                          {isCurrent
-                            ? "✓ Đang chọn bàn này"
-                            : "Chọn bàn gọi món →"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </Panel>
-            </PageShell>
+          <div className="pos-tables-view-container">
+            <TableManagementView
+              areas={areas}
+              tables={tables}
+              canManageShiftTables={canManageShiftTables}
+              working={working}
+              onRefresh={loadPosData}
+              onCreateArea={handleCreateAreaAction}
+              onOpenAddTable={() => {
+                setTemporaryForm((prev) => ({
+                  ...prev,
+                  area_id: areas[0]?.id ?? "__new__",
+                  name: "",
+                }));
+                setNewAreaNameInline("Sảnh chính");
+                setShowTemporaryForm(true);
+              }}
+              onEditTableInfo={(table) => setEditingTableId(table.id)}
+              onOpenTable={handleOpenTableAction}
+              onReserveTable={handleReserveTableAction}
+              onCheckinReservedTable={handleCheckinReservedTableAction}
+              onQuickStartOrder={handleQuickStartOrderAction}
+              onSelectForOrdering={(table) => void handleSelectForOrderingAction(table)}
+              onAdjustGuests={handleAdjustGuestsAction}
+              onTransferTable={handleTransferTableAction}
+              onRequestPayment={handleRequestPaymentAction}
+              onResumeOrdering={handleResumeOrderingAction}
+              onOpenCheckout={handleOpenCheckoutForTableAction}
+              onCheckoutTable={handleCheckoutTableAction}
+              onCancelEmptyTable={handleCancelEmptyTableAction}
+              onMarkCleaned={handleMarkCleanedAction}
+              onToggleServiceActive={handleToggleServiceActiveAction}
+              onSaveAreaLayout={handleSaveAreaLayoutAction}
+            />
           </div>
         ) : activeNavTab === "history" ? (
           // ORDER HISTORY VIEW
@@ -1129,32 +1438,11 @@ export default function App() {
             }}
             onCancelOrder={handleCancelOrder}
             onPayServingOrder={async (order: CompletedOrder) => {
-              // Quick payment trigger for serving order
-              try {
-                const paid = await payPosOrder(order.id, {
-                  payment_method: "cash",
-                  discount_amt: order.discountAmt,
-                  discount_code: order.discountCode,
-                });
-                const mapped = mapBackendOrder(paid);
-                setCompletedOrders((prev) =>
-                  prev.map((ord) => (ord.id === order.id ? mapped : ord)),
-                );
-                void loadPosData();
-                setNotice({
-                  kind: "success",
-                  message: `Đã thanh toán thành công đơn ${mapped.code}!`,
-                });
-                if (terminalConfig.autoPrintOnPayment) {
-                  setReprintOrder(mapped);
-                  setIsReceiptOpen(true);
-                }
-              } catch (err) {
-                setNotice({
-                  kind: "error",
-                  message: err instanceof Error ? err.message : "Thanh toán thất bại.",
-                });
-              }
+              const draftKey = order.tableId || TAKEOUT_KEY;
+              if (order.tableId) setSelectedTableId(order.tableId);
+              setDrafts((prev) => ({ ...prev, [draftKey]: [...order.items] }));
+              setCheckoutExistingOrderId(order.id);
+              setIsCheckoutOpen(true);
             }}
             onReorder={(order: CompletedOrder) => {
               setDrafts((prev) => ({
@@ -1171,24 +1459,11 @@ export default function App() {
         ) : activeNavTab === "promotion" ? (
           // PROMOTION / VOUCHER VIEW
           <PromotionList
+            promotions={promotions}
             currentOrderSubtotal={cartSubtotal}
-            activePromoCode={appliedPromo?.code}
-            onApplyPromotion={(promo: PromotionItem) => {
-              setAppliedPromo(promo);
-              setNotice({
-                kind: "success",
-                message: `Đã áp dụng mã "${promo.code}" thành công!`,
-              });
-              setActiveNavTab("menus");
-            }}
-            onRemovePromotion={() => {
-              setAppliedPromo(null);
-              setNotice({
-                kind: "success",
-                message: "Đã gỡ mã khuyến mãi.",
-              });
-            }}
-            onSwitchToCatalog={() => setActiveNavTab("menus")}
+            activePromoCode={activePromotionCode}
+            onApplyPromotion={(code) => void handleApplyPromotion(code)}
+            onRemovePromotion={handleRemovePromotion}
           />
         ) : activeNavTab === "settings" ? (
           // POS TERMINAL & HARDWARE SETTINGS
@@ -1240,7 +1515,8 @@ export default function App() {
         orderType={currentOrderType}
         taxRate={0.1}
         discountAmt={discountAmount}
-        discountCode={appliedPromo?.code}
+        discountCode={activePromotionCode}
+        giftSummary={activePromoGiftSummary}
         onClearOrder={handleClearOrder}
         onClose={() => setIsOrderPanelOpen(false)}
         onIncrementItem={handleIncrementItem}
@@ -1270,13 +1546,35 @@ export default function App() {
         onClose={() => {
           setIsReceiptOpen(false);
           setReprintOrder(null);
+          setQrPaymentForPrint(null);
         }}
-        items={reprintOrder ? reprintOrder.items : currentCartItems}
+        items={qrPaymentForPrint?.order ? mapBackendOrder(qrPaymentForPrint.order).items : reprintOrder ? reprintOrder.items : currentCartItems}
         orderType={reprintOrder ? (reprintOrder.orderType === "dine_in" ? `Bàn: ${reprintOrder.tableName}` : "Mang về") : currentOrderType}
-        orderId={reprintOrder?.code}
-        cashierName={reprintOrder ? reprintOrder.cashierName : user?.fullName}
-        discountAmt={reprintOrder ? reprintOrder.discountAmt : discountAmount}
-        discountCode={reprintOrder ? reprintOrder.discountCode : appliedPromo?.code}
+        orderId={qrPaymentForPrint?.order?.order_code || reprintOrder?.code}
+        cashierName={qrPaymentForPrint?.order?.cashier_name || (reprintOrder ? reprintOrder.cashierName : user?.fullName)}
+        discountAmt={qrPaymentForPrint?.order?.discount_amt ?? (reprintOrder ? reprintOrder.discountAmt : discountAmount)}
+        discountCode={qrPaymentForPrint?.order?.discount_code || (reprintOrder ? reprintOrder.discountCode : activePromotionCode)}
+        giftItems={(() => {
+          const resolvedCode = qrPaymentForPrint?.order?.discount_code || (reprintOrder ? reprintOrder.discountCode : activePromotionCode);
+          const matched = promotions.find((p) => p.code === resolvedCode);
+          if (!matched || matched.discount_type !== "free_item") return [];
+          return matched.gift_items.length > 0
+            ? matched.gift_items.map((item) => ({
+                menu_item_name: item.menu_item_name,
+                quantity: item.quantity,
+              }))
+            : [{ menu_item_name: "Món / đồ uống tặng kèm", quantity: matched.discount_value || 1 }];
+        })()}
+        paymentMethod={qrPaymentForPrint ? "qr" : reprintOrder?.paymentMethod}
+        cashReceivedAmount={reprintOrder?.cashReceivedAmount}
+        cashChangeAmount={reprintOrder?.cashChangeAmount}
+        qrPayment={qrPaymentForPrint ? {
+          qrUrl: qrPaymentForPrint.qr_url,
+          paymentCode: qrPaymentForPrint.payment_code,
+          expiresAt: qrPaymentForPrint.expires_at,
+          bankName: qrPaymentForPrint.bank_name,
+          accountLastFour: qrPaymentForPrint.account_last_four,
+        } : null}
         config={terminalConfig}
         terminalId={terminalId}
       />
@@ -1284,20 +1582,92 @@ export default function App() {
       {/* Checkout Modal */}
       <CheckoutModal
         isOpen={isCheckoutOpen}
-        onClose={() => setIsCheckoutOpen(false)}
+        onClose={() => {
+          setIsCheckoutOpen(false);
+          setCheckoutExistingOrderId(null);
+        }}
         items={currentCartItems}
         tableName={selectedTable?.name || "Khách mang về"}
         subtotal={cartSubtotal}
         discountAmt={discountAmount}
-        discountCode={appliedPromo?.code}
+        discountCode={activePromotionCode}
         taxAmt={cartTax}
         totalAmt={cartTotal}
         onConfirmCheckout={handleCompleteCheckout}
       />
 
+      <SepayPaymentModal
+        isOpen={isSepayPaymentOpen}
+        payment={sepayPayment}
+        onClose={() => setIsSepayPaymentOpen(false)}
+        onPrintPaymentRequest={() => {
+          if (!sepayPayment) return;
+          setQrPaymentForPrint(sepayPayment);
+          setIsReceiptOpen(true);
+        }}
+        onCancelPaymentRequest={() => void handleCancelSepayPayment()}
+        onRetryPaymentRequest={() => void handleRetrySepayPayment()}
+        isWorking={isPaymentWorking}
+      />
+
+      <Modal
+        open={Boolean(tablePendingCancellation)}
+        title="Xác nhận hủy mở bàn"
+        description="Chỉ dùng khi khách rời đi trước khi gọi món."
+        onClose={() => setTablePendingCancellation(null)}
+        closeDisabled={working}
+        size="sm"
+        footer={
+          <>
+            <ActionButton
+              disabled={working}
+              onClick={() => setTablePendingCancellation(null)}
+            >
+              Quay lại
+            </ActionButton>
+            <ActionButton
+              variant="danger"
+              disabled={working}
+              onClick={() => void handleConfirmCancelEmptyTableAction()}
+            >
+              {working ? <Loader2 className="spin" size={16} /> : <CheckCircle2 size={16} />}
+              Xác nhận trả bàn
+            </ActionButton>
+          </>
+        }
+      >
+        {tablePendingCancellation && (
+          <div style={{ display: "grid", gap: "12px" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                alignItems: "flex-start",
+                padding: "12px",
+                border: "1px solid #f4d7a6",
+                borderRadius: "6px",
+                background: "#fff9ed",
+              }}
+            >
+              <CircleAlert size={20} color="#d97706" aria-hidden="true" />
+              <div style={{ display: "grid", gap: "3px", lineHeight: 1.45 }}>
+                <strong>{tablePendingCancellation.name} chưa có món hoặc hóa đơn.</strong>
+                <span style={{ color: "var(--kf-text-muted, #667085)", fontSize: "13px" }}>
+                  Bàn sẽ trở về trạng thái trống và sẵn sàng đón khách mới.
+                </span>
+              </div>
+            </div>
+            <p style={{ margin: 0, color: "var(--kf-text-muted, #667085)", fontSize: "13px", lineHeight: 1.5 }}>
+              Không thể hoàn tác thao tác này. Nếu bàn đã có món hoặc hóa đơn, hệ thống sẽ chặn để bảo toàn dữ liệu đơn hàng.
+            </p>
+          </div>
+        )}
+      </Modal>
+
       {/* Order Notes Modal */}
       <Modal
         open={isNotesOpen}
+        size="sm"
         title="Ghi chú đơn hàng & món ăn"
         onClose={() => setIsNotesOpen(false)}
         onSubmit={(e) => {
@@ -1371,9 +1741,9 @@ export default function App() {
             </SelectInput>
           </Field>
 
-          <Field label="Nội dung ghi chú (Description)">
+          <Field label="Nội dung ghi chú">
             <TextAreaInput
-              rows={4}
+              rows={3}
               value={orderNote}
               onChange={(e) => setOrderNote(e.target.value)}
               placeholder={
@@ -1382,7 +1752,7 @@ export default function App() {
                   : "Ví dụ: Không hành, ít cay, nhiều sốt, cắt làm đôi..."
               }
               style={{
-                minHeight: "110px",
+                minHeight: "80px",
                 fontSize: "14px",
                 lineHeight: "1.5",
               }}
@@ -1394,14 +1764,28 @@ export default function App() {
       {/* Create Temporary Table Modal */}
       <Modal
         open={showTemporaryForm}
-        title="Thêm bàn trong ca"
-        description="Tạo bàn cố định hoặc bàn tạm cho ca hiện tại."
+        title="Thêm bàn mới"
         onClose={() => setShowTemporaryForm(false)}
         onSubmit={async (e) => {
           e.preventDefault();
           await runTableAction(async () => {
-            const newTable = await createTemporaryTable(temporaryForm);
+            let targetAreaId = temporaryForm.area_id;
+            if (areas.length === 0 || targetAreaId === "__new__" || !targetAreaId) {
+              const areaName = newAreaNameInline.trim() || "Sảnh chính";
+              const createdArea = await createPosArea({ name: areaName });
+              setAreas((prev) => [...prev, createdArea]);
+              targetAreaId = createdArea.id;
+            }
+            const newTable = await createTemporaryTable({
+              ...temporaryForm,
+              area_id: targetAreaId,
+            });
             setTables((prev) => [...prev, newTable]);
+            setTemporaryForm((prev) => ({
+              ...prev,
+              area_id: targetAreaId,
+              name: "",
+            }));
             setShowTemporaryForm(false);
             setNotice({
               kind: "success",
@@ -1419,7 +1803,6 @@ export default function App() {
               variant="primary"
               disabled={working}
               type="submit"
-              style={{ background: "#f05256" }}
             >
               {working ? (
                 <Loader2 className="spin" size={17} />
@@ -1449,7 +1832,7 @@ export default function App() {
           </Field>
           <Field label="Khu vực">
             <SelectInput
-              value={temporaryForm.area_id}
+              value={areas.length === 0 ? "__new__" : temporaryForm.area_id || "__new__"}
               onChange={(event) =>
                 setTemporaryForm({
                   ...temporaryForm,
@@ -1463,8 +1846,19 @@ export default function App() {
                   {item.name}
                 </option>
               ))}
+              <option value="__new__">+ Tạo khu vực mới...</option>
             </SelectInput>
           </Field>
+          {(areas.length === 0 || temporaryForm.area_id === "__new__" || !temporaryForm.area_id) && (
+            <Field label="Tên khu vực mới">
+              <TextInput
+                value={newAreaNameInline}
+                onChange={(event) => setNewAreaNameInline(event.target.value)}
+                placeholder="Ví dụ: Sảnh chính, Tầng 2..."
+                required
+              />
+            </Field>
+          )}
           <Field label="Tên hiển thị">
             <TextInput
               value={temporaryForm.name}
@@ -1479,7 +1873,7 @@ export default function App() {
             <TextInput
               type="number"
               min="1"
-              max="100"
+              max="24"
               value={temporaryForm.capacity}
               onChange={(event) =>
                 setTemporaryForm({
@@ -1490,6 +1884,20 @@ export default function App() {
               required
             />
           </Field>
+          <Field label="Hình dáng bàn">
+            <SelectInput
+              value={temporaryForm.shape}
+              onChange={(event) =>
+                setTemporaryForm({
+                  ...temporaryForm,
+                  shape: event.target.value as PosTableShape,
+                })
+              }
+            >
+              <option value="rectangle">Bàn chữ nhật</option>
+              <option value="circle">Bàn tròn</option>
+            </SelectInput>
+          </Field>
         </FormGrid>
       </Modal>
 
@@ -1497,7 +1905,6 @@ export default function App() {
       <Modal
         open={Boolean(editingTable)}
         title="Chỉnh sửa bàn"
-        description="Cập nhật tên, khu vực hoặc sức chứa bàn."
         onClose={() => setEditingTableId("")}
         onSubmit={async (e) => {
           e.preventDefault();
@@ -1572,7 +1979,7 @@ export default function App() {
             <TextInput
               type="number"
               min="1"
-              max="100"
+              max="24"
               value={editForm.capacity}
               onChange={(event) =>
                 setEditForm({
@@ -1582,6 +1989,20 @@ export default function App() {
               }
               required
             />
+          </Field>
+          <Field label="Hình dáng bàn">
+            <SelectInput
+              value={editForm.shape}
+              onChange={(event) =>
+                setEditForm({
+                  ...editForm,
+                  shape: event.target.value as PosTableShape,
+                })
+              }
+            >
+              <option value="rectangle">Bàn chữ nhật</option>
+              <option value="circle">Bàn tròn</option>
+            </SelectInput>
           </Field>
         </FormGrid>
       </Modal>

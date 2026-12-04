@@ -23,7 +23,6 @@ import {
   LoginShell,
   Modal,
   PageShell,
-  Pagination,
   Panel,
   PanelHeader,
   SelectInput,
@@ -33,6 +32,11 @@ import {
   TextInput,
   Toast,
 } from "@kitchenflow/ui";
+import { Pagination } from "@/src/components/ui/app-pagination";
+import {
+  DateRangePicker,
+  type DateRangeValue,
+} from "@/src/components/ui/date-range-picker";
 import {
   AlignLeft,
   AlertTriangle,
@@ -48,11 +52,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Download,
   FileBarChart,
   FileX2,
   Filter,
   History,
   ListChecks,
+  LayoutGrid,
   MapPin,
   Menu,
   Moon,
@@ -1341,7 +1347,7 @@ function MovementStatusFilterMenu({
             <button
               aria-pressed={active}
               className={cn(
-                "w-full rounded-lg px-3 py-2 text-left text-sm font-semibold transition-colors",
+                "w-full whitespace-nowrap rounded-[6px] px-2.5 py-1.5 text-left text-xs font-semibold transition-colors",
                 active
                   ? "bg-primary text-on-primary"
                   : "text-on-surface hover:bg-surface-container-low",
@@ -1615,7 +1621,7 @@ function InventoryApp({
     selectedWarehouseId,
     currentUser,
   );
-  const { ingredients, refresh } = inventoryData;
+  const { ingredients, movementDocuments, refresh } = inventoryData;
   const [activeSection, setActiveSection] = useState<SectionId>(
     "inventory-dashboard",
   );
@@ -1646,11 +1652,6 @@ function InventoryApp({
       );
     }
   }, [inventoryData.warehouses, selectedWarehouseId]);
-
-  const handleWarehouseChange = (warehouseId: string) => {
-    setSelectedWarehouseId(warehouseId);
-    window.localStorage.setItem("kitchenflow-inventory-warehouse", warehouseId);
-  };
 
   const handleSectionChange = (section: SectionId) => {
     setSelectedIngredient(null);
@@ -1694,6 +1695,85 @@ function InventoryApp({
       ),
     [ingredients],
   );
+
+  const handleExportInventoryDashboard = () => {
+    const rangeMeta = inventoryDashboardRangeMeta[dashboardRange];
+    const selectedWarehouse = inventoryData.warehouses.find(
+      (warehouse) => warehouse.id === inventoryData.activeWarehouseId,
+    );
+    const trend = buildInventoryFlowTrend(
+      ingredients,
+      movementDocuments,
+      dashboardRange,
+    );
+    const rows = [
+      ["Báo cáo tổng quan kho Noirise", ""],
+      ["Kho", selectedWarehouse?.name ?? "Tất cả kho"],
+      ["Khoảng thời gian", rangeMeta.label],
+      [
+        "Xuất lúc",
+        new Intl.DateTimeFormat("vi-VN", {
+          dateStyle: "short",
+          timeStyle: "short",
+        }).format(new Date()),
+      ],
+      [],
+      ["Chỉ số", "Giá trị"],
+      ["Tổng giá trị tồn kho", formatVnd(inventoryValue)],
+      [
+        "Sắp hết",
+        `${ingredients.filter((item) => stockStatus(item) === "low").length} nguyên liệu`,
+      ],
+      [
+        "Hết hàng",
+        `${ingredients.filter((item) => stockStatus(item) === "out").length} nguyên liệu`,
+      ],
+      [
+        "Dư tồn",
+        `${ingredients.filter((item) => stockStatus(item) === "overstock").length} nguyên liệu`,
+      ],
+      [],
+      ["Ngày", "Giá trị tồn", "Nhập", "Xuất"],
+      ...trend.map((item) => [
+        item.day,
+        `${formatNumber(item.stockValue)} triệu đ`,
+        `${formatNumber(item.receipts)} triệu đ`,
+        `${formatNumber(item.issues)} triệu đ`,
+      ]),
+      [],
+      [
+        "Nguyên liệu",
+        "Tồn hiện tại",
+        "Đơn vị",
+        "Tồn tối thiểu",
+        "Trạng thái",
+        "Giá trị tồn",
+      ],
+      ...ingredients.map((item) => [
+        item.name,
+        formatNumber(item.currentStock),
+        item.unit,
+        formatNumber(item.minStock),
+        stockStatusMeta(stockStatus(item)).label,
+        formatVnd(item.currentStock * item.unitCost),
+      ]),
+    ];
+    const csv = rows
+      .map((row) =>
+        row
+          .map((cell) => `"${String(cell).replaceAll('"', '""')}"`)
+          .join(","),
+      )
+      .join("\n");
+    const url = URL.createObjectURL(
+      new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }),
+    );
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `tong-quan-kho-${dashboardRange}-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleCreateIngredient = async (payload: CreateIngredientPayload) => {
     await createIngredient({
@@ -1798,15 +1878,13 @@ function InventoryApp({
             onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
             onLogout={onLogout}
             onTogglePin={() => setIsSidebarPinned((current) => !current)}
-            onWarehouseChange={handleWarehouseChange}
-            selectedWarehouseId={selectedWarehouseId}
-            warehouses={inventoryData.warehouses}
           />
           <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
             {activeSection === "ingredients" ||
             activeSection === "stock-receipts" ||
             activeSection === "stock-issues" ||
             activeSection === "stock-count" ||
+            activeSection === "stock-ledger" ||
             activeSection === "warehouses" ? (
               content
             ) : (
@@ -1814,10 +1892,15 @@ function InventoryApp({
                 className="w-full max-w-none p-4 flex flex-col gap-4"
                 actions={
                   activeSection === "inventory-dashboard" ? (
-                    <div className="relative w-full sm:w-auto min-w-36">
-                      <select
+                    <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+                      <ActionButton tone="primary" onClick={handleExportInventoryDashboard}>
+                        <Download className="h-4 w-4" />
+                        Xuất file
+                      </ActionButton>
+                      <div className="relative min-w-36">
+                        <select
                         aria-label="Khoảng thời gian thống kê"
-                        className="w-full appearance-none bg-surface-container-lowest border border-surface-variant text-sm py-2 pl-4 pr-10 rounded-lg focus:outline-none focus:border-primary cursor-pointer text-on-surface"
+                        className="w-full appearance-none bg-surface-container-lowest border border-surface-variant text-sm py-2 pl-4 pr-10 rounded-[6px] focus:outline-none focus:border-primary cursor-pointer text-on-surface"
                         onChange={(event) =>
                           setDashboardRange(
                             event.target.value as InventoryDashboardRange,
@@ -1828,8 +1911,9 @@ function InventoryApp({
                         <option value="7d">7 ngày qua</option>
                         <option value="30d">30 ngày qua</option>
                         <option value="1y">1 năm qua</option>
-                      </select>
-                      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" />
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" />
+                      </div>
                     </div>
                   ) : undefined
                 }
@@ -2102,18 +2186,12 @@ function InventoryHeader({
   onOpenMobileMenu,
   onLogout,
   onTogglePin,
-  onWarehouseChange,
-  selectedWarehouseId,
-  warehouses,
 }: {
   currentUser: AuthUser;
   isPinned: boolean;
   onOpenMobileMenu: () => void;
   onLogout: () => Promise<void>;
   onTogglePin: () => void;
-  onWarehouseChange: (warehouseId: string) => void;
-  selectedWarehouseId: string | null;
-  warehouses: WarehouseDto[];
 }) {
   const [isDarkMode, setIsDarkMode] = useState(() =>
     document.documentElement.classList.contains("dark"),
@@ -2137,7 +2215,7 @@ function InventoryHeader({
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="rounded-lg p-2 text-outline transition-colors hover:bg-surface-container-low md:hidden"
+          className="rounded-[6px] p-2 text-outline transition-colors hover:bg-surface-container-low md:hidden"
           aria-label="Mở menu"
         >
           <Menu className="h-5 w-5" />
@@ -2145,7 +2223,7 @@ function InventoryHeader({
         <button
           type="button"
           onClick={onTogglePin}
-          className="mr-2 hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg text-on-surface transition-colors hover:bg-surface-container-low md:flex"
+          className="mr-2 hidden h-10 w-10 shrink-0 items-center justify-center rounded-[6px] text-on-surface transition-colors hover:bg-surface-container-low md:flex"
           title={isPinned ? "Thu gọn sidebar" : "Mở rộng sidebar"}
         >
           <AlignLeft
@@ -2156,26 +2234,31 @@ function InventoryHeader({
             strokeWidth={2}
           />
         </button>
-        <div className="hidden h-10 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 md:flex">
-          <Building2 className="h-4 w-4 shrink-0 text-outline" />
-          <span className="text-sm font-semibold text-on-surface">
-            {warehouses.find((w) => w.id === selectedWarehouseId)?.name || "Kho Chính"}
-          </span>
-        </div>
-        <div className="hidden h-10 min-w-0 max-w-2xl flex-1 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 lg:flex">
+        <div className="hidden h-10 min-w-0 max-w-[480px] flex-1 items-center gap-2 rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 lg:flex">
           <Search className="h-4 w-4 shrink-0 text-outline" />
           <input
             type="search"
             placeholder="Tìm nguyên liệu, phiếu kho, chứng từ..."
-            className="h-full min-w-0 flex-1 bg-transparent text-sm text-on-surface placeholder:text-outline"
+            className="h-full min-w-0 flex-1 bg-transparent text-sm text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline"
           />
         </div>
       </div>
       <div className="flex items-center gap-0.5 sm:gap-2">
+        {(currentUser.role === "admin" || (currentUser.workspaces?.length ?? 0) > 1) && (
+          <button
+            type="button"
+            onClick={() => window.location.assign("/workspace")}
+            className="flex h-9 w-9 items-center justify-center rounded-[6px] text-outline transition-colors hover:bg-surface-container-low sm:h-10 sm:w-10"
+            title="Đổi hệ thống"
+            aria-label="Đổi hệ thống"
+          >
+            <LayoutGrid className="h-5 w-5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={toggleDarkMode}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-outline transition-colors hover:bg-surface-container-low sm:h-10 sm:w-10"
+          className="flex h-9 w-9 items-center justify-center rounded-[6px] text-outline transition-colors hover:bg-surface-container-low sm:h-10 sm:w-10"
           title={isDarkMode ? "Chế độ sáng" : "Chế độ tối"}
         >
           {isDarkMode ? (
@@ -2186,7 +2269,7 @@ function InventoryHeader({
         </button>
         <button
           type="button"
-          className="relative flex h-9 w-9 items-center justify-center rounded-full text-outline transition-colors hover:bg-surface-container-low sm:h-10 sm:w-10"
+          className="relative flex h-9 w-9 items-center justify-center rounded-[6px] text-outline transition-colors hover:bg-surface-container-low sm:h-10 sm:w-10"
           title="Thông báo"
         >
           <Bell className="h-5 w-5" />
@@ -2325,7 +2408,7 @@ function MetricCard({
   const toneStyle = metricToneStyles[tone];
 
   return (
-    <div className="bg-surface-container-lowest rounded-lg p-4 border border-surface-variant shadow-(--shadow-level-1) flex flex-col justify-between min-h-[132px]">
+    <div className="bg-surface-container-lowest rounded-[6px] p-4 border border-surface-variant shadow-(--shadow-level-1) flex flex-col justify-between min-h-[132px]">
       <div
         className={cn(
           "items-center gap-2",
@@ -2340,7 +2423,7 @@ function MetricCard({
             {label}
           </p>
           <h3
-            className="text-lg sm:text-xl font-bold text-on-surface mt-2 truncate"
+            className="text-base font-bold text-on-surface mt-2 truncate"
             title={value}
           >
             {value}
@@ -2506,14 +2589,14 @@ function InventoryDashboard({
         </Panel>
       </div>
 
-      <Panel>
-        <PanelHeader icon={History} title="Hoạt động kho gần đây" />
-        <div className="p-5">
-          <div className="overflow-hidden rounded-xl border border-outline-variant">
-            <MovementTable compact paginated pageSize={3} />
-          </div>
-        </div>
-      </Panel>
+      <div className="space-y-2.5">
+        <h2 className="text-base font-bold text-on-surface">
+          Hoạt động kho gần đây
+        </h2>
+        <Panel>
+          <MovementTable compact paginated pageSize={5} showToolbar />
+        </Panel>
+      </div>
     </>
   );
 }
@@ -2723,7 +2806,7 @@ function ChartLegendItem({
   value: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg bg-surface-container-low px-3 py-2">
+    <div className="flex items-center justify-between gap-3 rounded-[6px] bg-surface-container-low px-3 py-2">
       <span className="flex min-w-0 items-center gap-2">
         <span
           className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -2837,7 +2920,7 @@ function IngredientsScreen({
       activeFilter === "all" || stockStatus(item) === activeFilter;
     return matchesQuery && matchesStatus;
   });
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const paginatedIngredients = filtered.slice(
@@ -2903,7 +2986,7 @@ function IngredientsScreen({
                     <Filter className="h-4 w-4" />
                   </IconButton>
                   {isFilterOpen && (
-                    <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full min-w-56 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest shadow-(--shadow-level-2) sm:w-64">
+                    <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-max min-w-[148px] overflow-hidden rounded-[6px] border border-outline-variant bg-surface-container-lowest py-1 shadow-(--shadow-level-2)">
                       {filterOptions.map((option) => (
                         <button
                           key={option.id}
@@ -2913,14 +2996,14 @@ function IngredientsScreen({
                             setIsFilterOpen(false);
                           }}
                           className={cn(
-                            "flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[13px] font-bold transition-colors hover:bg-surface-container-low",
+                            "flex w-full items-center justify-between gap-4 whitespace-nowrap px-3 py-1.5 text-left text-xs font-semibold transition-colors hover:bg-surface-container-low",
                             activeFilter === option.id
                               ? "bg-sidebar-active-bg text-sidebar-active-text"
                               : "text-on-surface",
                           )}
                         >
                           <span>{option.label}</span>
-                          <span className="rounded-full bg-surface-container-low px-2 py-0.5 text-[11px] text-outline">
+                          <span className="rounded-[4px] bg-surface-container-low px-1.5 py-0.5 text-[11px] font-medium text-outline">
                             {option.count}
                           </span>
                         </button>
@@ -2933,7 +3016,7 @@ function IngredientsScreen({
           />
         </div>
 
-        <div className="p-5 pt-3">
+        <div className="px-3 pb-5 pt-3">
           <PaginatedTableShell
             currentPage={currentPage}
             onPageChange={setPage}
@@ -2962,7 +3045,7 @@ function MiniSummary({
   value: number | string;
 }) {
   return (
-    <article className="rounded-xl border border-outline-variant bg-surface-container-lowest px-5 py-4 shadow-(--shadow-level-1)">
+    <article className="rounded-[6px] border border-outline-variant bg-surface-container-lowest px-5 py-4 shadow-(--shadow-level-1)">
       <p className="text-xs font-bold text-outline">{label}</p>
       <p
         className={cn(
@@ -3561,7 +3644,7 @@ function SupplierOrdersScreen() {
             title="Đơn mua nhà cung cấp"
           />
           <div className="p-5">
-            <div className="overflow-x-auto rounded-xl border border-outline-variant">
+            <div className="overflow-x-auto rounded-[6px] border border-outline-variant">
               <table className="min-w-[760px] w-full">
                 <thead className="bg-surface-container-low text-[11px] font-semibold uppercase tracking-wide text-outline">
                   <tr>
@@ -3662,7 +3745,7 @@ function SupplierOrderDetail({ order }: { order: SupplierOrderDto }) {
     <>
       <PanelHeader title={`Chi tiết ${order.order_no}`} />
       <div className="grid gap-5 p-5">
-        <div className="grid gap-4 rounded-xl bg-surface-container-low p-5 sm:grid-cols-3">
+        <div className="grid gap-4 rounded-[6px] bg-surface-container-low p-5 sm:grid-cols-3">
           <OrderInfoBlock label="Nhà cung cấp" value={order.supplier_name} />
           <OrderInfoBlock
             label="Cần giao"
@@ -3683,7 +3766,7 @@ function SupplierOrderDetail({ order }: { order: SupplierOrderDto }) {
           />
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-outline-variant">
+        <div className="overflow-x-auto rounded-[6px] border border-outline-variant">
           <table className="min-w-[780px] w-full">
             <thead className="bg-surface-container-low text-[11px] font-semibold uppercase tracking-wide text-outline">
               <tr>
@@ -3961,17 +4044,12 @@ function CreatePurchaseOrderDrawer({
     <div className="absolute inset-0 z-30 bg-background text-on-surface">
       <form onSubmit={submit} className="flex h-full w-full flex-col">
         <header className="sticky top-0 z-10 border-b border-outline-variant bg-surface-container-lowest/90 shadow-(--shadow-level-1) backdrop-blur-md">
-          <div className="mx-auto flex w-full max-w-[1480px] items-start justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-            <div>
-              <h2 className="text-xl font-semibold">Tạo đơn mua NCC</h2>
-              <p className="mt-1 text-sm font-semibold text-outline">
-                Tạo PO nội bộ để theo dõi hàng cần nhập.
-              </p>
-            </div>
+          <div className="flex w-full items-start justify-between gap-4 p-4">
+            <h2 className="text-xl font-semibold">Tạo đơn mua NCC</h2>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-2 text-outline hover:bg-surface-container-low"
+              className="rounded-[6px] p-2 text-outline hover:bg-surface-container-low"
             >
               <X className="h-5 w-5" />
             </button>
@@ -3979,8 +4057,8 @@ function CreatePurchaseOrderDrawer({
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto grid w-full max-w-[1480px] gap-5 px-4 py-5 sm:px-6 lg:px-8">
-            <div className="grid gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-5 sm:grid-cols-2">
+          <div className="flex w-full flex-col gap-5 p-4">
+            <div className="grid gap-4 rounded-[6px] border border-outline-variant bg-surface-container-lowest p-5 sm:grid-cols-2">
               <Field label="Nhà cung cấp">
                 <SelectInput
                   value={supplierId}
@@ -4037,7 +4115,7 @@ function CreatePurchaseOrderDrawer({
               </Field>
             </div>
 
-            <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5">
+            <div className="rounded-[6px] border border-outline-variant bg-surface-container-lowest p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <h3 className="text-base font-semibold">Dòng nguyên liệu</h3>
                 <button
@@ -4193,18 +4271,18 @@ function CreatePurchaseOrderDrawer({
         </div>
 
         <footer className="border-t border-outline-variant bg-surface-container-lowest/95 shadow-[0_-8px_24px_rgba(15,23,42,0.04)] backdrop-blur-md">
-          <div className="mx-auto flex w-full max-w-[1480px] justify-end gap-3 px-4 py-4 sm:px-6 lg:px-8">
+          <div className="flex w-full justify-end gap-3 p-4">
             <button
               type="button"
               onClick={onClose}
-              className="h-11 rounded-lg border border-outline-variant px-5 text-sm font-semibold"
+              className="h-11 rounded-[6px] border border-outline-variant px-5 text-sm font-semibold"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={isSaving}
-              className="h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-on-primary disabled:opacity-60"
+              className="h-11 rounded-[6px] bg-primary px-5 text-sm font-semibold text-on-primary disabled:opacity-60"
             >
               {isSaving ? "Đang tạo..." : "Tạo đơn NCC"}
             </button>
@@ -4261,7 +4339,7 @@ function StockReceiptsScreen({ currentUser }: { currentUser: AuthUser }) {
       value.toLocaleLowerCase("vi").includes(normalizedReceiptSearch),
     );
   });
-  const receiptPageSize = 10;
+  const receiptPageSize = 15;
   const receiptPageCount = Math.max(
     1,
     Math.ceil(filteredReceipts.length / receiptPageSize),
@@ -4323,6 +4401,10 @@ function StockReceiptsScreen({ currentUser }: { currentUser: AuthUser }) {
         posted_by: order.receiver || "Nguyễn A",
       });
       toast.success("Xác nhận nhập kho thành công!");
+      setSelectedReceiptId(null);
+      setReceiptSearch("");
+      setReceiptStatusFilter("all");
+      setReceiptPage(1);
       refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Xác nhận nhập kho thất bại");
@@ -4475,7 +4557,7 @@ function StockReceiptsScreen({ currentUser }: { currentUser: AuthUser }) {
             }
           />
         </div>
-        <div className="p-5 pt-3">
+        <div className="px-3 pb-5 pt-3">
           <PaginatedTableShell
             currentPage={currentReceiptPage}
             onPageChange={setReceiptPage}
@@ -4582,7 +4664,7 @@ function SupplierOrderReceiptCard({
       type="button"
       onClick={onClick}
       className={cn(
-        "rounded-xl border p-4 text-left transition-colors",
+        "rounded-[6px] border p-4 text-left transition-colors",
         active
           ? "border-primary bg-sidebar-active-bg"
           : "border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low",
@@ -4668,7 +4750,7 @@ function SupplierOrderReceiptDetail({
           <InfoTile label="Phiếu tạo ra" value="GRN nhập kho sau xác nhận" />
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-outline-variant">
+        <div className="overflow-x-auto rounded-[6px] border border-outline-variant">
           <table className="w-full min-w-[860px] text-left">
             <thead className="border-b border-outline-variant bg-surface-container-low text-[11px] font-semibold uppercase tracking-wide text-outline">
               <tr>
@@ -4992,7 +5074,6 @@ function WarehousesScreen({ currentUser }: { currentUser: AuthUser }) {
       <Modal
         open={Boolean(editingWarehouse)}
         title="Chỉnh sửa kho"
-        description="Cập nhật thông tin kho đang vận hành. Mã kho được giữ nguyên để không ảnh hưởng lịch sử tồn kho."
         onClose={() => setEditingWarehouse(null)}
         onSubmit={(event) => void submitEdit(event)}
         closeDisabled={isActionSaving}
@@ -5042,7 +5123,6 @@ function WarehousesScreen({ currentUser }: { currentUser: AuthUser }) {
       <Modal
         open={Boolean(deletingWarehouse)}
         title="Xóa kho"
-        description="Kho sẽ được lưu trữ để giữ nguyên lịch sử nhập, xuất và tồn kho."
         onClose={() => setDeletingWarehouse(null)}
         closeDisabled={isActionSaving}
         footer={
@@ -5286,7 +5366,7 @@ function StockIssuesScreen({ currentUser }: { currentUser: AuthUser }) {
             }
           />
         </div>
-        <div className="p-5 pt-3">
+        <div className="px-3 pb-5 pt-3">
           <PaginatedTableShell
             currentPage={currentIssuePage}
             onPageChange={setIssuePage}
@@ -5406,7 +5486,7 @@ function IssueCreationTypePicker({
         <PanelHeader icon={PackageOpen} title="Chọn loại phiếu xuất" />
         <div className="grid gap-4 p-5 md:grid-cols-2">
           <button
-            className="group rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-left transition hover:border-primary hover:bg-primary-fixed focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            className="group rounded-[6px] border border-outline-variant bg-surface-container-lowest p-5 text-left transition hover:border-primary hover:bg-primary-fixed focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => onSelect("internal")}
             type="button"
           >
@@ -5425,7 +5505,7 @@ function IssueCreationTypePicker({
             </span>
           </button>
           <button
-            className="group rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-left transition hover:border-primary hover:bg-primary-fixed focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            className="group rounded-[6px] border border-outline-variant bg-surface-container-lowest p-5 text-left transition hover:border-primary hover:bg-primary-fixed focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => onSelect("external")}
             type="button"
           >
@@ -5498,7 +5578,7 @@ function QuickStockDocumentDrawer({
   const [isSaving, setIsSaving] = useState(false);
 
   const inputClass =
-    "h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-normal text-on-surface placeholder:font-normal placeholder:text-[#6b7280] outline-none focus:border-primary";
+    "h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-sm font-normal text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-[#9aa0ad] outline-none focus:border-primary";
   const isReceipt = mode === "receipt";
   const isExternalIssue = !isReceipt && issueType === "external";
   const selectedTitle = isReceipt ? "Tạo phiếu nhập kho" : "Tạo phiếu xuất kho";
@@ -5923,6 +6003,16 @@ function QuickStockDocumentDrawer({
   };
 
   const PACK_CONTAINER_SYMBOLS = ["thùng", "két", "lốc", "carton"];
+  const DIRECT_PACKAGE_SYMBOLS = [
+    "can",
+    "chai",
+    "lon",
+    "gói",
+    "hộp",
+    "túi",
+    "bao",
+    "khay",
+  ];
   const NON_PACK_SYMBOLS = [
     "kg",
     "g",
@@ -5936,8 +6026,14 @@ function QuickStockDocumentDrawer({
     "bó",
     "dĩa",
     "phần",
-    "can",
   ];
+
+  const isDirectPackageUnit = (unit?: UnitDto | null) =>
+    Boolean(
+      unit &&
+        unit.dimension === "pack" &&
+        DIRECT_PACKAGE_SYMBOLS.includes(unit.symbol.toLowerCase()),
+    );
 
   const isPackUnit = (
     unit?: UnitDto | null,
@@ -5945,7 +6041,12 @@ function QuickStockDocumentDrawer({
   ) => {
     if (!unit) return false;
     const symbol = unit.symbol.toLowerCase();
-    if (PACK_CONTAINER_SYMBOLS.includes(symbol)) return true;
+    if (
+      PACK_CONTAINER_SYMBOLS.includes(symbol) ||
+      isDirectPackageUnit(unit)
+    ) {
+      return true;
+    }
     if (NON_PACK_SYMBOLS.includes(symbol)) return false;
     if (ingredient && unit.id === ingredient.unitId) return false;
     return unit.dimension === "pack";
@@ -6018,6 +6119,7 @@ function QuickStockDocumentDrawer({
             const ingredient = resolveIngredientForLine(updatedLine);
             const isPack = isPackUnit(selectedUnit, ingredient);
             if (isPack) {
+              const isDirectPackage = isDirectPackageUnit(selectedUnit);
               const isLiquid =
                 (ingredient &&
                   (baseUnitForIngredient(ingredient)?.dimension === "volume" ||
@@ -6027,7 +6129,9 @@ function QuickStockDocumentDrawer({
                   updatedLine.ingredientName,
                 );
 
-              const defaultInner = isLiquid
+              const defaultInner = isDirectPackage
+                ? selectedUnit
+                : isLiquid
                 ? (units.find((u) => u.symbol.toLowerCase() === "chai") ??
                    units.find((u) => u.symbol.toLowerCase() === "lon") ??
                    units.find((u) => u.symbol.toLowerCase() === "can") ??
@@ -6044,7 +6148,7 @@ function QuickStockDocumentDrawer({
                    units.find((u) => u.dimension === "mass") ??
                    baseUnitOptions[0]);
 
-              updatedLine.packageUnitsPerPurchase = "";
+              updatedLine.packageUnitsPerPurchase = isDirectPackage ? "1" : "";
               updatedLine.packageInnerUnitId = defaultInner?.id ?? "";
               updatedLine.packageBaseQuantityPerInner = "";
               updatedLine.baseUnitId = defaultCooking?.id ?? "";
@@ -6060,18 +6164,39 @@ function QuickStockDocumentDrawer({
           return updatedLine;
         }
         const ingredient = findIngredientByText(value);
+        const nextUnitId = ingredient?.unitId ?? line.unitId;
+        const nextUnit = unitById(nextUnitId);
+        const isPack = isReceipt && isPackUnit(nextUnit, ingredient);
+        const isDirectPackage = isDirectPackageUnit(nextUnit);
+        const isLiquid =
+          (ingredient &&
+            (baseUnitForIngredient(ingredient)?.dimension === "volume" ||
+              ingredient.unit === "ml" ||
+              ingredient.unit === "l")) ||
+          /dầu|nước|mắm|sốt|tương|bia|rượu|sữa|nước ngọt|chanh|giấm|cồn/i.test(
+            value,
+          );
+        const defaultCooking = isLiquid
+          ? (units.find((u) => u.symbol === "ml") ??
+             units.find((u) => u.dimension === "volume") ??
+             baseUnitOptions[0])
+          : (units.find((u) => u.symbol === "g") ??
+             units.find((u) => u.dimension === "mass") ??
+             baseUnitOptions[0]);
         return {
           ...line,
           ingredientId: ingredient?.id ?? null,
           ingredientName: value,
           categoryName: ingredient ? "" : line.categoryName,
-          unitId: ingredient?.unitId ?? line.unitId,
+          unitId: nextUnitId,
           unitCost:
             isReceipt && ingredient?.unitCost
               ? String(ingredient.unitCost)
               : "",
-          packageUnitsPerPurchase: "",
+          packageUnitsPerPurchase: isPack && isDirectPackage ? "1" : "",
+          packageInnerUnitId: isPack && isDirectPackage ? nextUnit?.id ?? "" : "",
           packageBaseQuantityPerInner: "",
+          baseUnitId: isPack ? defaultCooking?.id ?? "" : "",
           packageLabel: "",
         };
       }),
@@ -6094,12 +6219,30 @@ function QuickStockDocumentDrawer({
         const updated = { ...line, [field]: value };
         const sourceUnit =
           unitById(updated.unitId) ?? units.find((u) => u.dimension === "pack");
+        const isDirectPackage = isDirectPackageUnit(sourceUnit);
+        if (sourceUnit && isDirectPackage) {
+          updated.packageInnerUnitId = sourceUnit.id;
+          updated.packageUnitsPerPurchase = "1";
+          if (!updated.baseUnitId) {
+            const isLiquid = /dầu|nước|mắm|sốt|tương|bia|rượu|sữa|nước ngọt|chanh|giấm|cồn/i.test(
+              updated.ingredientName,
+            );
+            updated.baseUnitId =
+              (isLiquid
+                ? (units.find((u) => u.symbol === "ml") ??
+                   units.find((u) => u.dimension === "volume"))
+                : (units.find((u) => u.symbol === "g") ??
+                   units.find((u) => u.dimension === "mass")))?.id ?? "";
+          }
+        }
         const innerUnit = unitById(updated.packageInnerUnitId);
         const targetBase = unitById(updated.baseUnitId);
         const innerCount = Number(updated.packageUnitsPerPurchase);
         const baseQty = Number(updated.packageBaseQuantityPerInner);
 
-        if (sourceUnit && innerUnit && targetBase && innerCount > 0 && baseQty > 0) {
+        if (sourceUnit && targetBase && baseQty > 0 && isDirectPackage) {
+          updated.packageLabel = `1 ${sourceUnit.symbol} = ${formatNumber(baseQty)} ${targetBase.symbol}`;
+        } else if (sourceUnit && innerUnit && targetBase && innerCount > 0 && baseQty > 0) {
           updated.packageLabel = `1 ${sourceUnit.symbol} = ${formatNumber(innerCount)} ${innerUnit.symbol} × ${formatNumber(baseQty)} ${targetBase.symbol}`;
         } else {
           updated.packageLabel = "";
@@ -6115,6 +6258,7 @@ function QuickStockDocumentDrawer({
     const initialUnitId = supplierProd?.purchaseUnitId || ingredient.unitId;
     const selectedUnit = unitById(initialUnitId);
     const isPack = isPackUnit(selectedUnit, ingredient);
+    const isDirectPackage = isDirectPackageUnit(selectedUnit);
     const isLiquid =
       baseUnitForIngredient(ingredient)?.dimension === "volume" ||
       ingredient.unit === "ml" ||
@@ -6155,8 +6299,10 @@ function QuickStockDocumentDrawer({
                 isReceipt && ingredient.unitCost
                   ? String(ingredient.unitCost)
                   : "",
-              packageUnitsPerPurchase: "",
-              packageInnerUnitId: isPack ? (defaultInner?.id ?? "") : "",
+              packageUnitsPerPurchase: isPack && isDirectPackage ? "1" : "",
+              packageInnerUnitId: isPack
+                ? (isDirectPackage ? selectedUnit?.id ?? "" : defaultInner?.id ?? "")
+                : "",
               packageBaseQuantityPerInner: "",
               baseUnitId: isPack ? (defaultCooking?.id ?? "") : "",
               packageLabel: "",
@@ -6287,12 +6433,6 @@ function QuickStockDocumentDrawer({
       if (!ingredient && !isReceipt) {
         setError(
           `Không tìm thấy "${ingredientName}" trong danh mục. Phiếu xuất chỉ được chọn nguyên liệu đang có trong kho.`,
-        );
-        return;
-      }
-      if (isReceipt && !ingredient && !line.categoryName.trim()) {
-        setError(
-          `Vui lòng chọn nhóm nguyên liệu cho mặt hàng mới “${ingredientName}”.`,
         );
         return;
       }
@@ -6683,6 +6823,7 @@ function QuickStockDocumentDrawer({
                 );
               const isPack = isPackRow(line);
               const showPackColumn = isReceipt && isPack;
+              const isDirectPackage = isDirectPackageUnit(selectedUnitRecord);
               const conversionPreview =
                 ingredient && selectedUnitRecord
                   ? unitConversionForIngredient(
@@ -6694,8 +6835,6 @@ function QuickStockDocumentDrawer({
               const quantityPreview = Number(line.quantity);
               const suggestions = ingredientSuggestions(line.ingredientName);
               const hasIngredientQuery = line.ingredientName.trim().length > 0;
-              const isNewIngredient =
-                isReceipt && !ingredient && hasIngredientQuery;
               const shouldShowSuggestions =
                 activeIngredientLineKey === line.key &&
                 (suggestions.length > 0 || hasIngredientQuery);
@@ -6722,16 +6861,19 @@ function QuickStockDocumentDrawer({
                       "grid gap-3 items-start",
                       isReceipt
                         ? showPackColumn
-                          ? isNewIngredient
-                            ? "sm:grid-cols-[minmax(160px,1.2fr)_120px_80px_100px_minmax(280px,360px)_140px]"
-                            : "sm:grid-cols-[minmax(180px,1.2fr)_90px_110px_minmax(280px,360px)_150px]"
-                          : isNewIngredient
-                            ? "sm:grid-cols-[minmax(180px,1.4fr)_140px_100px_120px_160px]"
-                            : "sm:grid-cols-[minmax(220px,1.6fr)_120px_130px_180px]"
+                          ? "sm:grid-cols-[minmax(180px,1.2fr)_90px_110px_minmax(280px,360px)_150px]"
+                          : "sm:grid-cols-[minmax(220px,1.6fr)_120px_130px_180px]"
                         : "sm:grid-cols-[minmax(0,1fr)_120px_88px]",
                     )}
                   >
-                    <Field label="Nguyên liệu">
+                    <Field
+                      label="Nguyên liệu"
+                      hint={
+                        isReceipt && !ingredient && hasIngredientQuery
+                          ? "Mặt hàng mới sẽ được lưu ở trạng thái Chưa phân loại; có thể phân loại sau tại mục Nguyên liệu."
+                          : undefined
+                      }
+                    >
                       <div className="relative">
                         <input
                           className={inputClass}
@@ -6796,7 +6938,7 @@ function QuickStockDocumentDrawer({
                               {suggestions.length === 0 && (
                                 <div className="px-3 py-2 text-xs font-semibold text-outline">
                                   {isReceipt
-                                    ? "Mặt hàng mới cần chọn nhóm trước khi lưu phiếu."
+                                    ? "Chưa có trong danh mục. Mặt hàng sẽ được tạo sau khi lưu phiếu và có thể phân loại sau."
                                     : "Không tìm thấy nguyên liệu trong kho."}
                                 </div>
                               )}
@@ -6805,31 +6947,6 @@ function QuickStockDocumentDrawer({
                           )}
                       </div>
                     </Field>
-                    {isNewIngredient && (
-                      <Field label="Nhóm mặt hàng mới">
-                        <SelectInput
-                          className={cn(
-                            inputClass,
-                            !line.categoryName && "border-amber-300",
-                          )}
-                          onChange={(event) =>
-                            updateLine(
-                              line.key,
-                              "categoryName",
-                              event.target.value,
-                            )
-                          }
-                          value={line.categoryName}
-                        >
-                          <option value="">Chọn nhóm</option>
-                          {ingredientCategories.map((category) => (
-                            <option key={category.id} value={category.name}>
-                              {category.name}
-                            </option>
-                          ))}
-                        </SelectInput>
-                      </Field>
-                    )}
                     <Field label="Số lượng">
                       <input
                         className={inputClass}
@@ -6880,98 +6997,91 @@ function QuickStockDocumentDrawer({
                     {showPackColumn && (
                       <Field label="Quy cách đóng gói">
                         <div>
-                          <div className="flex h-9 items-center gap-1 text-xs">
-                            <span className="font-medium text-outline text-[11px] whitespace-nowrap">
-                              1 {selectedUnit} =
-                            </span>
-                            <input
-                              className="h-9 w-12 rounded-lg border border-outline-variant bg-surface px-1 text-center text-xs font-medium text-on-surface outline-none focus:border-primary placeholder:text-outline"
-                              inputMode="decimal"
-                              onChange={(e) =>
-                                updatePackFieldOnLine(
-                                  line.key,
-                                  "packageUnitsPerPurchase",
-                                  e.target.value.replace(/[^0-9.]/g, ""),
-                                )
-                              }
-                              placeholder="0"
-                              value={line.packageUnitsPerPurchase}
-                            />
-                            <SelectInput
-                              className="h-9 min-w-[72px] rounded-lg border border-outline-variant bg-surface px-1.5 text-xs font-medium text-on-surface outline-none focus:border-primary"
-                              onChange={(e) =>
-                                updatePackFieldOnLine(
-                                  line.key,
-                                  "packageInnerUnitId",
-                                  e.target.value,
-                                )
-                              }
-                              value={
-                                line.packageInnerUnitId ||
-                                (isLiquid
-                                  ? (units.find((u) => u.symbol.toLowerCase() === "chai")?.id ?? innerUnitOptions[0]?.id ?? "")
-                                  : (units.find((u) => u.symbol.toLowerCase() === "gói")?.id ?? innerUnitOptions[0]?.id ?? ""))
-                              }
-                            >
-                              {innerUnitOptions.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.symbol}
-                                </option>
-                              ))}
-                            </SelectInput>
-                            <span className="font-medium text-outline text-xs px-0.5">
-                              ×
-                            </span>
-                            <input
-                              className="h-9 w-12 rounded-lg border border-outline-variant bg-surface px-1 text-center text-xs font-medium text-on-surface outline-none focus:border-primary placeholder:text-outline"
-                              inputMode="decimal"
-                              onChange={(e) =>
-                                updatePackFieldOnLine(
-                                  line.key,
-                                  "packageBaseQuantityPerInner",
-                                  e.target.value.replace(/[^0-9.]/g, ""),
-                                )
-                              }
-                              placeholder="0"
-                              value={line.packageBaseQuantityPerInner}
-                            />
-                            <SelectInput
-                              className="h-9 min-w-[64px] rounded-lg border border-outline-variant bg-surface px-1.5 text-xs font-medium text-on-surface outline-none focus:border-primary"
-                              onChange={(e) =>
-                                updatePackFieldOnLine(
-                                  line.key,
-                                  "baseUnitId",
-                                  e.target.value,
-                                )
-                              }
-                              value={
-                                line.baseUnitId ||
-                                (isLiquid
-                                  ? (units.find((u) => u.symbol === "ml")?.id ?? baseUnitOptions[0]?.id ?? "")
-                                  : (units.find((u) => u.symbol === "g")?.id ?? baseUnitOptions[0]?.id ?? ""))
-                              }
-                            >
-                              {baseUnitOptions.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.symbol}
-                                </option>
-                              ))}
-                            </SelectInput>
-                          </div>
-                          {Number(line.packageUnitsPerPurchase) > 0 &&
-                          Number(line.packageBaseQuantityPerInner) > 0 ? (
+                          {isDirectPackage ? (
+                            <div className="flex h-9 items-center gap-1 text-xs">
+                              <span className="font-medium text-outline text-[11px] whitespace-nowrap">
+                                1 {selectedUnit} =
+                              </span>
+                              <input
+                                className="h-9 w-16 rounded-lg border border-outline-variant bg-surface px-1 text-center text-xs font-medium text-on-surface outline-none focus:border-primary placeholder:text-outline"
+                                inputMode="decimal"
+                                onChange={(event) =>
+                                  updatePackFieldOnLine(
+                                    line.key,
+                                    "packageBaseQuantityPerInner",
+                                    event.target.value.replace(/[^0-9.]/g, ""),
+                                  )
+                                }
+                                placeholder="0"
+                                value={line.packageBaseQuantityPerInner}
+                              />
+                              <SelectInput
+                                className="h-9 min-w-[68px] rounded-lg border border-outline-variant bg-surface px-1.5 text-xs font-medium text-on-surface outline-none focus:border-primary"
+                                onChange={(event) =>
+                                  updatePackFieldOnLine(
+                                    line.key,
+                                    "baseUnitId",
+                                    event.target.value,
+                                  )
+                                }
+                                value={
+                                  line.baseUnitId ||
+                                  (isLiquid
+                                    ? (units.find((unit) => unit.symbol === "ml")?.id ?? baseUnitOptions[0]?.id ?? "")
+                                    : (units.find((unit) => unit.symbol === "g")?.id ?? baseUnitOptions[0]?.id ?? ""))
+                                }
+                              >
+                                {baseUnitOptions.map((unit) => (
+                                  <option key={unit.id} value={unit.id}>
+                                    {unit.symbol}
+                                  </option>
+                                ))}
+                              </SelectInput>
+                            </div>
+                          ) : (
+                            <div className="flex h-9 items-center gap-1 text-xs">
+                              <span className="font-medium text-outline text-[11px] whitespace-nowrap">
+                                1 {selectedUnit} =
+                              </span>
+                              <input
+                                className="h-9 w-12 rounded-lg border border-outline-variant bg-surface px-1 text-center text-xs font-medium text-on-surface outline-none focus:border-primary placeholder:text-outline"
+                                inputMode="decimal"
+                                onChange={(event) => updatePackFieldOnLine(line.key, "packageUnitsPerPurchase", event.target.value.replace(/[^0-9.]/g, ""))}
+                                placeholder="0"
+                                value={line.packageUnitsPerPurchase}
+                              />
+                              <SelectInput
+                                className="h-9 min-w-[72px] rounded-lg border border-outline-variant bg-surface px-1.5 text-xs font-medium text-on-surface outline-none focus:border-primary"
+                                onChange={(event) => updatePackFieldOnLine(line.key, "packageInnerUnitId", event.target.value)}
+                                value={line.packageInnerUnitId || (isLiquid ? (units.find((unit) => unit.symbol.toLowerCase() === "chai")?.id ?? innerUnitOptions[0]?.id ?? "") : (units.find((unit) => unit.symbol.toLowerCase() === "gói")?.id ?? innerUnitOptions[0]?.id ?? ""))}
+                              >
+                                {innerUnitOptions.map((unit) => <option key={unit.id} value={unit.id}>{unit.symbol}</option>)}
+                              </SelectInput>
+                              <span className="font-medium text-outline text-xs px-0.5">×</span>
+                              <input
+                                className="h-9 w-12 rounded-lg border border-outline-variant bg-surface px-1 text-center text-xs font-medium text-on-surface outline-none focus:border-primary placeholder:text-outline"
+                                inputMode="decimal"
+                                onChange={(event) => updatePackFieldOnLine(line.key, "packageBaseQuantityPerInner", event.target.value.replace(/[^0-9.]/g, ""))}
+                                placeholder="0"
+                                value={line.packageBaseQuantityPerInner}
+                              />
+                              <SelectInput
+                                className="h-9 min-w-[64px] rounded-lg border border-outline-variant bg-surface px-1.5 text-xs font-medium text-on-surface outline-none focus:border-primary"
+                                onChange={(event) => updatePackFieldOnLine(line.key, "baseUnitId", event.target.value)}
+                                value={line.baseUnitId || (isLiquid ? (units.find((unit) => unit.symbol === "ml")?.id ?? baseUnitOptions[0]?.id ?? "") : (units.find((unit) => unit.symbol === "g")?.id ?? baseUnitOptions[0]?.id ?? ""))}
+                              >
+                                {baseUnitOptions.map((unit) => <option key={unit.id} value={unit.id}>{unit.symbol}</option>)}
+                              </SelectInput>
+                            </div>
+                          )}
+                          {Number(line.packageBaseQuantityPerInner) > 0 ? (
                             <span className="mt-1 block text-[11px] font-semibold text-primary truncate">
-                              ➜{" "}
-                              {formatNumber(
-                                Number(line.packageUnitsPerPurchase) *
-                                  Number(line.packageBaseQuantityPerInner),
-                              )}{" "}
-                              {unitById(line.baseUnitId)?.symbol ?? (isLiquid ? "ml" : "g")} /{" "}
-                              {selectedUnit}
+                              ➜ {isDirectPackage ? formatNumber(Number(line.packageBaseQuantityPerInner)) : formatNumber(Number(line.packageUnitsPerPurchase) * Number(line.packageBaseQuantityPerInner))}{" "}
+                              {unitById(line.baseUnitId)?.symbol ?? (isLiquid ? "ml" : "g")} / {selectedUnit}
                             </span>
                           ) : (
                             <span className="mt-1 block text-[11px] font-normal text-outline truncate">
-                              Nhập quy cách đóng gói (VD: 120 gói × 42 g)
+                              {isDirectPackage ? "Nhập quy đổi (VD: 1 can = 5 l)" : "Nhập quy cách đóng gói (VD: 120 gói × 42 g)"}
                             </span>
                           )}
                         </div>
@@ -7069,7 +7179,7 @@ function IssueRequestDetail({
 }) {
   const { ingredients } = useInventoryData();
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(1, Math.ceil(request.lines.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const isPosted = request.statusCode === "posted";
@@ -7263,7 +7373,7 @@ function PurchaseOrderDetail({
   const [draftLines, setDraftLines] = useState<PurchaseOrderLine[]>(
     order.lines,
   );
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(1, Math.ceil(order.lines.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const statusMeta = movementStatusMeta(order.statusCode);
@@ -7578,7 +7688,6 @@ function PurchaseOrderDetail({
       <Modal
         open={isReopenConfirmOpen}
         title={`Thu hồi phiếu nhập ${order.id} về trạng thái nháp`}
-        description="Hệ thống sẽ trừ lại toàn bộ số lượng nguyên liệu đã cộng vào kho và chuyển phiếu về trạng thái Nháp để bạn tiếp tục chỉnh sửa."
         onClose={() => setIsReopenConfirmOpen(false)}
         closeDisabled={isReversing}
         footer={
@@ -7611,7 +7720,6 @@ function PurchaseOrderDetail({
       <Modal
         open={isDeleteConfirmOpen}
         title="Xóa phiếu nhập nháp"
-        description="Chỉ phiếu chưa ghi sổ mới được xóa; thao tác này không làm thay đổi tồn kho."
         onClose={() => setIsDeleteConfirmOpen(false)}
         closeDisabled={isDeletingDraft}
         footer={
@@ -7671,20 +7779,50 @@ function EmptyDetailPanel({ title }: { title: string }) {
 function MovementTable({
   compact = false,
   documentType = "all",
-  pageSize = 10,
+  pageSize = 15,
   paginated = false,
+  showToolbar = false,
 }: {
   compact?: boolean;
   documentType?: MovementDocument["type"] | "all";
   pageSize?: number;
   paginated?: boolean;
+  showToolbar?: boolean;
 }) {
-  const { isLoading, movementDocuments } = useInventoryData();
+  const { isLoading, movementDocuments, inventoryMovements } = useInventoryData();
   const [page, setPage] = useState(1);
-  const filteredDocuments =
-    documentType === "all"
-      ? movementDocuments
-      : movementDocuments.filter((doc) => doc.type === documentType);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    from: null,
+    to: null,
+  });
+  const [selectedDoc, setSelectedDoc] = useState<MovementDocument | null>(null);
+
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase("vi-VN");
+  const filteredDocuments = movementDocuments.filter((doc) => {
+    if (documentType !== "all" && doc.type !== documentType) return false;
+    const matchesQuery =
+      !normalizedQuery ||
+      doc.id.toLocaleLowerCase("vi-VN").includes(normalizedQuery) ||
+      doc.partner.toLocaleLowerCase("vi-VN").includes(normalizedQuery) ||
+      doc.createdBy.toLocaleLowerCase("vi-VN").includes(normalizedQuery);
+    let matchesDate = true;
+    if (dateRange.from || dateRange.to) {
+      const createdMs = new Date(doc.createdAtIso).getTime();
+      if (Number.isFinite(createdMs)) {
+        if (dateRange.from) {
+          const fromMs = new Date(`${dateRange.from}T00:00:00`).getTime();
+          if (createdMs < fromMs) matchesDate = false;
+        }
+        if (matchesDate && dateRange.to) {
+          const toMs = new Date(`${dateRange.to}T23:59:59.999`).getTime();
+          if (createdMs > toMs) matchesDate = false;
+        }
+      }
+    }
+    return matchesQuery && matchesDate;
+  });
+
   const pageCount = Math.max(1, Math.ceil(filteredDocuments.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const visibleDocuments = paginated
@@ -7696,82 +7834,183 @@ function MovementTable({
 
   useEffect(() => {
     setPage(1);
-  }, [documentType, pageSize, paginated]);
+  }, [documentType, pageSize, paginated, searchQuery, dateRange.from, dateRange.to]);
+
+  const detailMovements = selectedDoc
+    ? inventoryMovements.filter(
+        (movement) => movement.reference_code === selectedDoc.id,
+      )
+    : [];
 
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-left">
-          <thead className="border-b border-outline-variant bg-surface-container-low text-[11px] font-semibold uppercase tracking-wide text-outline">
-            <tr>
-              <th className="px-5 py-4">Mã phiếu</th>
-              <th className="px-5 py-4">Thời gian</th>
-              <th className="px-5 py-4">Loại</th>
-              <th className="px-5 py-4">Đối tác / Khu vực</th>
-              <th className="px-5 py-4">Số dòng</th>
-              {!compact && <th className="px-5 py-4">Tổng lượng</th>}
-              <th className="px-5 py-4">Tổng giá trị</th>
-              {!compact && <th className="px-5 py-4">Người tạo</th>}
-              <th className="px-5 py-4">Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-outline-variant text-[13px] font-semibold">
-            {isLoading && visibleDocuments.length === 0 && (
+      {showToolbar && (
+        <div className="border-b border-outline-variant">
+          <ListToolbar
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Tìm mã phiếu, đối tác..."
+            actions={
+              <DateRangePicker value={dateRange} onChange={setDateRange} />
+            }
+          />
+        </div>
+      )}
+      <div className={showToolbar ? "px-3 pb-5 pt-3" : ""}>
+        <div className="overflow-hidden rounded-[6px] border border-outline-variant">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left">
+            <thead className="border-b border-outline-variant bg-surface-container-low text-[11px] font-semibold uppercase tracking-wide text-outline">
               <tr>
-                <td
-                  className="px-5 py-8 text-center text-sm font-semibold text-outline"
-                  colSpan={compact ? 6 : 8}
-                >
-                  Đang tải dữ liệu phiếu kho...
-                </td>
+                <th className="px-5 py-3.5">Mã phiếu</th>
+                <th className="px-5 py-3.5">Thời gian</th>
+                <th className="px-5 py-3.5">Loại</th>
+                <th className="px-5 py-3.5">Đối tác / Khu vực</th>
+                <th className="px-5 py-3.5">Số lượng</th>
+                {!compact && <th className="px-5 py-3.5">Tổng lượng</th>}
+                <th className="px-5 py-3.5">Tổng giá trị</th>
+                {!compact && <th className="px-5 py-3.5">Người tạo</th>}
+                <th className="px-5 py-3.5">Trạng thái</th>
               </tr>
-            )}
-            {visibleDocuments.map((doc) => {
-              const status = movementStatusMeta(doc.status);
-              return (
-                <tr
-                  key={doc.id}
-                  className="bg-surface-container-lowest transition-colors hover:bg-surface-container-low/70"
-                >
-                  <td className="px-5 py-4 font-semibold">{doc.id}</td>
-                  <td className="px-5 py-4">{doc.createdAt}</td>
-                  <td className="px-5 py-4">
-                    <span className="badge badge-info">
-                      {movementTypeLabel(doc.type)}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">{doc.partner}</td>
-                  <td className="px-5 py-4">{doc.lineCount} items</td>
-                  {!compact && <td className="px-5 py-4">{doc.totalQty}</td>}
-                  <td className="px-5 py-4">{formatVnd(doc.totalValue)}</td>
-                  {!compact && <td className="px-5 py-4">{doc.createdBy}</td>}
-                  <td className="px-5 py-4">
-                    <span className={cn("badge", status.badge)}>
-                      {status.label}
-                    </span>
+            </thead>
+            <tbody className="divide-y divide-outline-variant text-[13px] font-semibold">
+              {isLoading && visibleDocuments.length === 0 && (
+                <tr>
+                  <td
+                    className="px-5 py-8 text-center text-sm font-semibold text-outline"
+                    colSpan={compact ? 6 : 8}
+                  >
+                    Đang tải dữ liệu phiếu kho...
                   </td>
                 </tr>
-              );
-            })}
-            {!isLoading && visibleDocuments.length === 0 && (
-              <tr>
-                <td
-                  className="px-5 py-8 text-center text-sm font-semibold text-outline"
-                  colSpan={compact ? 6 : 8}
-                >
-                  Chưa có phiếu kho phù hợp.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              )}
+              {visibleDocuments.map((doc) => {
+                const status = movementStatusMeta(doc.status);
+                return (
+                  <tr
+                    key={doc.id}
+                    onClick={() => setSelectedDoc(doc)}
+                    className="cursor-pointer bg-surface-container-lowest transition-colors hover:bg-surface-container-low/70"
+                  >
+                    <td className="px-5 py-3.5 font-semibold">{doc.id}</td>
+                    <td className="px-5 py-3.5">{doc.createdAt}</td>
+                    <td className="px-5 py-3.5">
+                      <span className="badge badge-info">
+                        {movementTypeLabel(doc.type)}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5">{doc.partner}</td>
+                    <td className="px-5 py-3.5">{doc.lineCount} nguyên liệu</td>
+                    {!compact && <td className="px-5 py-3.5">{doc.totalQty}</td>}
+                    <td className="px-5 py-3.5">{formatVnd(doc.totalValue)}</td>
+                    {!compact && <td className="px-5 py-3.5">{doc.createdBy}</td>}
+                    <td className="px-5 py-3.5">
+                      <span className={cn("badge", status.badge)}>
+                        {status.label}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!isLoading && visibleDocuments.length === 0 && (
+                <tr>
+                  <td
+                    className="px-5 py-8 text-center text-sm font-semibold text-outline"
+                    colSpan={compact ? 6 : 8}
+                  >
+                    Chưa có phiếu kho phù hợp.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          </div>
+          {paginated && (
+            <TablePagination
+              currentPage={currentPage}
+              onPageChange={setPage}
+              pageCount={pageCount}
+            />
+          )}
+        </div>
       </div>
-      {paginated && (
-        <TablePagination
-          currentPage={currentPage}
-          onPageChange={setPage}
-          pageCount={pageCount}
-        />
+
+      {selectedDoc && (
+        <Modal
+          open={Boolean(selectedDoc)}
+          onClose={() => setSelectedDoc(null)}
+          title={`Chi tiết phiếu kho ${selectedDoc.id}`}
+          size="sm"
+          footer={
+            <ActionButton onClick={() => setSelectedDoc(null)}>
+              Đóng
+            </ActionButton>
+          }
+        >
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 rounded-[6px] border border-outline-variant bg-surface-container-low p-3 text-xs">
+              <div>
+                <span className="text-outline">Thời gian: </span>
+                <strong className="text-on-surface">{selectedDoc.createdAt}</strong>
+              </div>
+              <div>
+                <span className="text-outline">Loại: </span>
+                <strong className="text-on-surface">
+                  {movementTypeLabel(selectedDoc.type)}
+                </strong>
+              </div>
+              <div>
+                <span className="text-outline">Đối tác / Kho: </span>
+                <strong className="text-on-surface">{selectedDoc.partner}</strong>
+              </div>
+              <div>
+                <span className="text-outline">Người tạo: </span>
+                <strong className="text-on-surface">{selectedDoc.createdBy}</strong>
+              </div>
+            </div>
+
+            <div className="max-h-52 overflow-y-auto rounded-[6px] border border-outline-variant">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-outline-variant bg-surface-container-low text-outline">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Nguyên liệu</th>
+                    <th className="px-2 py-2 text-right font-semibold">SL</th>
+                    <th className="px-3 py-2 text-right font-semibold">Thành tiền</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant">
+                  {detailMovements.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="px-3 py-6 text-center text-outline">
+                        Phiếu gồm {selectedDoc.lineCount} nguyên liệu ({selectedDoc.totalQty}).
+                      </td>
+                    </tr>
+                  ) : (
+                    detailMovements.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-3 py-2 font-medium text-on-surface">
+                          {item.ingredient_name}
+                        </td>
+                        <td className="px-2 py-2 text-right font-semibold">
+                          {item.signed_quantity > 0 ? "+" : ""}
+                          {formatNumber(item.signed_quantity)} {item.unit_symbol}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold">
+                          {formatVnd(item.total_cost)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center justify-between rounded-[6px] border border-outline-variant bg-surface-container-low p-3 text-sm font-bold">
+              <span>Tổng giá trị phiếu:</span>
+              <span className="text-primary">{formatVnd(selectedDoc.totalValue)}</span>
+            </div>
+          </div>
+        </Modal>
       )}
     </>
   );
@@ -7785,82 +8024,12 @@ function TablePagination({
   onPageChange: (page: number) => void;
   pageCount: number;
 }) {
-  const pageItems: Array<number | "ellipsis-start" | "ellipsis-end"> =
-    pageCount <= 5
-      ? Array.from({ length: pageCount }, (_, index) => index + 1)
-      : currentPage <= 3
-        ? [1, 2, 3, "ellipsis-end", pageCount]
-        : currentPage >= pageCount - 2
-          ? [1, "ellipsis-start", pageCount - 2, pageCount - 1, pageCount]
-          : [1, "ellipsis-start", currentPage, "ellipsis-end", pageCount];
-
   return (
-    <nav
-      aria-label="Phân trang"
-      className="flex items-center justify-center gap-1 border-t border-outline-variant px-4 py-3"
-    >
-      <PaginationButton
-        disabled={currentPage === 1}
-        onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-      >
-        <ChevronLeft className="h-4 w-4" />
-        Trước
-      </PaginationButton>
-      {pageItems.map((item) =>
-        typeof item === "number" ? (
-          <PaginationButton
-            active={item === currentPage}
-            aria-label={`Trang ${item}`}
-            key={item}
-            onClick={() => onPageChange(item)}
-          >
-            {item}
-          </PaginationButton>
-        ) : (
-          <span
-            className="flex h-9 w-9 items-center justify-center text-outline"
-            key={item}
-          >
-            <MoreHorizontal className="h-4 w-4" />
-          </span>
-        ),
-      )}
-      <PaginationButton
-        disabled={currentPage === pageCount}
-        onClick={() => onPageChange(Math.min(pageCount, currentPage + 1))}
-      >
-        Sau
-        <ChevronRight className="h-4 w-4" />
-      </PaginationButton>
-    </nav>
-  );
-}
-
-function PaginationButton({
-  active = false,
-  children,
-  className,
-  disabled = false,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  active?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        "inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-lg px-3 text-sm font-bold transition-colors",
-        active
-          ? "border border-outline-variant bg-surface-container-low text-on-surface shadow-(--shadow-level-1)"
-          : "text-on-surface hover:bg-surface-container-low",
-        disabled && "pointer-events-none opacity-45",
-        className,
-      )}
-      disabled={disabled}
-      {...props}
-    >
-      {children}
-    </button>
+    <Pagination
+      page={currentPage}
+      totalPages={pageCount}
+      onPageChange={onPageChange}
+    />
   );
 }
 
@@ -7880,7 +8049,7 @@ function PaginatedTableShell({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border border-outline-variant",
+        "overflow-hidden rounded-[6px] border border-outline-variant",
         className,
       )}
     >
@@ -8031,7 +8200,7 @@ function StockCountSessionsPage({
   // The inventory plan uses 10 records per page. Keeping this page size stable
   // prevents the session list from turning a normal set of sessions into a
   // five-page wizard and keeps the panel height predictable while refreshing.
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(1, Math.ceil(filteredSessions.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const paginatedSessions = filteredSessions.slice(
@@ -8161,7 +8330,7 @@ function StockCountSessionsPage({
                     <Filter className="h-4 w-4" />
                   </IconButton>
                   {isFilterOpen && (
-                    <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full min-w-56 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest shadow-(--shadow-level-2) sm:w-64">
+                    <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-max min-w-[148px] overflow-hidden rounded-[6px] border border-outline-variant bg-surface-container-lowest py-1 shadow-(--shadow-level-2)">
                       {filterOptions.map((option) => (
                         <button
                           key={option.id}
@@ -8171,14 +8340,14 @@ function StockCountSessionsPage({
                             setIsFilterOpen(false);
                           }}
                           className={cn(
-                            "flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[13px] font-bold transition-colors hover:bg-surface-container-low",
+                            "flex w-full items-center justify-between gap-4 whitespace-nowrap px-3 py-1.5 text-left text-xs font-semibold transition-colors hover:bg-surface-container-low",
                             statusFilter === option.id
                               ? "bg-sidebar-active-bg text-sidebar-active-text"
                               : "text-on-surface",
                           )}
                         >
                           <span>{option.label}</span>
-                          <span className="rounded-full bg-surface-container-low px-2 py-0.5 text-[11px] text-outline">
+                          <span className="rounded-[4px] bg-surface-container-low px-1.5 py-0.5 text-[11px] font-medium text-outline">
                             {option.count}
                           </span>
                         </button>
@@ -8190,7 +8359,7 @@ function StockCountSessionsPage({
             />
           </div>
 
-          <div className="p-5 pt-3">
+          <div className="px-3 pb-5 pt-3">
             <PaginatedTableShell
               currentPage={currentPage}
               onPageChange={setPage}
@@ -8238,7 +8407,6 @@ function StockCountSessionsPage({
       <Modal
         open={Boolean(deletingSession)}
         title="Xóa phiên kiểm kê"
-        description="Chỉ phiên kiểm kê đang nháp mới có thể xóa. Lịch sử kiểm kê đã ghi nhận được giữ nguyên."
         onClose={() => setDeletingSession(null)}
         closeDisabled={isDeleting}
         footer={
@@ -8693,12 +8861,12 @@ function StockCountDetail({
               </div>
             )}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex h-10 w-full items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 sm:max-w-[50%]">
+              <div className="flex h-10 w-full items-center gap-2 rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 sm:max-w-[50%]">
                 <Search className="h-4 w-4 shrink-0 text-outline" />
                 <input
                   value={lineQuery}
                   onChange={(event) => setLineQuery(event.target.value)}
-                  className="h-full min-w-0 flex-1 bg-transparent text-sm font-semibold text-on-surface placeholder:text-outline"
+                  className="h-full min-w-0 flex-1 bg-transparent text-sm font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline"
                   placeholder="Quét/gõ mã hàng, tên nguyên liệu, vị trí kệ..."
                 />
               </div>
@@ -8718,7 +8886,7 @@ function StockCountDetail({
                   <Filter className="h-4 w-4" />
                 </IconButton>
                 {isLineFilterOpen && (
-                  <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full min-w-56 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest shadow-(--shadow-level-2) sm:w-64">
+                  <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-max min-w-[148px] overflow-hidden rounded-[6px] border border-outline-variant bg-surface-container-lowest py-1 shadow-(--shadow-level-2)">
                     {lineFilterOptions.map((option) => (
                       <button
                         key={option.id}
@@ -8728,14 +8896,14 @@ function StockCountDetail({
                           setIsLineFilterOpen(false);
                         }}
                         className={cn(
-                          "flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[13px] font-bold transition-colors hover:bg-surface-container-low",
+                          "flex w-full items-center justify-between gap-4 whitespace-nowrap px-3 py-1.5 text-left text-xs font-semibold transition-colors hover:bg-surface-container-low",
                           filter === option.id
                             ? "bg-sidebar-active-bg text-sidebar-active-text"
                             : "text-on-surface",
                         )}
                       >
                         <span>{option.label}</span>
-                        <span className="rounded-full bg-surface-container-low px-2 py-0.5 text-[11px] text-outline">
+                        <span className="rounded-[4px] bg-surface-container-low px-1.5 py-0.5 text-[11px] font-medium text-outline">
                           {option.count}
                         </span>
                       </button>
@@ -8779,7 +8947,7 @@ function StockCountLinesTable({
     // identity/location key only changes when the visible line set changes.
     .map((line) => `${line.ingredientId}:${line.location}`)
     .join("|");
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(1, Math.ceil(lines.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const paginatedLines = lines.slice(
@@ -8983,7 +9151,7 @@ function StockCountLineTableRow({
       <td className="min-w-0 px-3 py-4">
         <input
           aria-label={`Ghi chú cho ${ingredient.name}`}
-          className="h-9 w-full min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:font-medium placeholder:text-outline"
+          className="h-9 w-full min-w-0 rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-[#9aa0ad]"
           disabled={disabled || isSaving}
           onChange={(event) => {
             setNoteValue(event.target.value);
@@ -9140,7 +9308,7 @@ function SuppliersListPage({
 
     return matchesQuery && matchesStatus;
   });
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(1, Math.ceil(filteredSuppliers.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const paginatedSuppliers = filteredSuppliers.slice(
@@ -9198,7 +9366,7 @@ function SuppliersListPage({
                   <Filter className="h-4 w-4" />
                 </IconButton>
                 {isFilterOpen && (
-                  <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-full min-w-56 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest shadow-(--shadow-level-2) sm:w-64">
+                  <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-max min-w-[148px] overflow-hidden rounded-[6px] border border-outline-variant bg-surface-container-lowest py-1 shadow-(--shadow-level-2)">
                     {filterOptions.map((option) => (
                       <button
                         key={option.id}
@@ -9208,14 +9376,14 @@ function SuppliersListPage({
                           setIsFilterOpen(false);
                         }}
                         className={cn(
-                          "flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[13px] font-bold transition-colors hover:bg-surface-container-low",
+                          "flex w-full items-center justify-between gap-4 whitespace-nowrap px-3 py-1.5 text-left text-xs font-semibold transition-colors hover:bg-surface-container-low",
                           statusFilter === option.id
                             ? "bg-sidebar-active-bg text-sidebar-active-text"
                             : "text-on-surface",
                         )}
                       >
                         <span>{option.label}</span>
-                        <span className="rounded-full bg-surface-container-low px-2 py-0.5 text-[11px] text-outline">
+                        <span className="rounded-[4px] bg-surface-container-low px-1.5 py-0.5 text-[11px] font-medium text-outline">
                           {option.count}
                         </span>
                       </button>
@@ -9227,7 +9395,7 @@ function SuppliersListPage({
           />
         </div>
 
-        <div className="p-5 pt-3">
+        <div className="px-3 pb-5 pt-3">
           <PaginatedTableShell
             currentPage={currentPage}
             onPageChange={setPage}
@@ -9597,6 +9765,10 @@ function StockLedgerScreen() {
   const { inventoryMovements } = useInventoryData();
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    from: null,
+    to: null,
+  });
   const [page, setPage] = useState(1);
   const normalizedQuery = query.trim().toLocaleLowerCase("vi-VN");
   const filteredMovements = inventoryMovements.filter((movement) => {
@@ -9610,9 +9782,25 @@ function StockLedgerScreen() {
         .includes(normalizedQuery);
     const matchesType =
       typeFilter === "all" || movement.movement_type === typeFilter;
-    return matchesQuery && matchesType;
+
+    let matchesDate = true;
+    if (dateRange.from || dateRange.to) {
+      const createdTime = new Date(movement.created_at).getTime();
+      if (Number.isFinite(createdTime)) {
+        if (dateRange.from) {
+          const fromStart = new Date(`${dateRange.from}T00:00:00`).getTime();
+          if (createdTime < fromStart) matchesDate = false;
+        }
+        if (matchesDate && dateRange.to) {
+          const toEnd = new Date(`${dateRange.to}T23:59:59.999`).getTime();
+          if (createdTime > toEnd) matchesDate = false;
+        }
+      }
+    }
+
+    return matchesQuery && matchesType && matchesDate;
   });
-  const pageSize = 10;
+  const pageSize = 15;
   const totalPages = Math.max(
     1,
     Math.ceil(filteredMovements.length / pageSize),
@@ -9623,121 +9811,180 @@ function StockLedgerScreen() {
     currentPage * pageSize,
   );
 
-  useEffect(() => setPage(1), [query, typeFilter]);
+  useEffect(() => setPage(1), [query, typeFilter, dateRange.from, dateRange.to]);
+
+  const handleExportLedger = () => {
+    const rows = [
+      [
+        "Thời gian",
+        "Mã phiếu",
+        "Nguyên liệu",
+        "Loại giao dịch",
+        "Số lượng",
+        "Đơn vị",
+        "Giá vốn",
+        "Thành tiền",
+        "Kho",
+      ],
+      ...filteredMovements.map((movement) => [
+        formatMovementDate(movement.created_at),
+        movement.reference_code || "—",
+        movement.ingredient_name,
+        movement.is_reversal
+          ? "Hoàn tác phiếu nhập"
+          : movementTypeLabel(movement.movement_type as StockDocumentType),
+        movement.signed_quantity,
+        movement.unit_symbol,
+        movement.unit_cost,
+        movement.total_cost,
+        movement.warehouse_name || "Kho chính",
+      ]),
+    ];
+    const csv = rows
+      .map((row) =>
+        row
+          .map((cell) => `"${String(cell).replaceAll('"', '""')}"`)
+          .join(","),
+      )
+      .join("\n");
+    const url = URL.createObjectURL(
+      new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }),
+    );
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `lich-su-kho-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <Panel>
-      <div className="border-b border-outline-variant">
-        <ListToolbar
-          value={query}
-          onChange={setQuery}
-          placeholder="Tìm nguyên liệu hoặc mã chứng từ..."
-          actions={
-            <SelectInput
-              aria-label="Lọc loại giao dịch"
-              value={typeFilter}
-              onChange={(event) => setTypeFilter(event.target.value)}
-            >
-              <option value="all">Tất cả giao dịch</option>
-              <option value="receipt">Nhập kho</option>
-              <option value="issue">Xuất kho</option>
-              <option value="waste">Hao hụt</option>
-              <option value="adjustment">Điều chỉnh</option>
-              <option value="stocktake_gain">Kiểm kê tăng</option>
-              <option value="stocktake_loss">Kiểm kê giảm</option>
-            </SelectInput>
-          }
-        />
-      </div>
-      <div className="p-5 pt-3">
-        <DataTableFrame>
-          <table className="w-full min-w-[980px] text-left text-sm">
-            <thead className="bg-surface-container-low text-xs uppercase tracking-wide text-outline">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Thời gian</th>
-                <th className="px-4 py-3 font-semibold">Mã phiếu</th>
-                <th className="px-4 py-3 font-semibold">Nguyên liệu</th>
-                <th className="px-4 py-3 font-semibold">Loại</th>
-                <th className="px-4 py-3 text-right font-semibold">Số lượng</th>
-                <th className="px-4 py-3 text-right font-semibold">Giá vốn</th>
-                <th className="px-4 py-3 text-right font-semibold">
-                  Thành tiền
-                </th>
-                <th className="px-4 py-3 font-semibold">Kho</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-outline-variant">
-              {pageRows.length === 0 ? (
+    <PageShell
+      className="w-full max-w-none p-4 flex flex-col gap-4"
+      title="Lịch sử kho"
+      actions={
+        <ActionButton tone="primary" onClick={handleExportLedger}>
+          <Download className="h-4 w-4" />
+          Xuất file
+        </ActionButton>
+      }
+    >
+      <Panel>
+        <div className="border-b border-outline-variant">
+          <ListToolbar
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm nguyên liệu hoặc mã chứng từ..."
+            actions={
+              <div className="flex flex-nowrap items-center gap-2">
+                <SelectInput
+                  aria-label="Lọc loại giao dịch"
+                  className="w-auto min-w-[165px]"
+                  value={typeFilter}
+                  onChange={(event) => setTypeFilter(event.target.value)}
+                >
+                  <option value="all">Tất cả giao dịch</option>
+                  <option value="receipt">Nhập kho</option>
+                  <option value="issue">Xuất kho</option>
+                  <option value="waste">Hao hụt</option>
+                  <option value="adjustment">Điều chỉnh</option>
+                  <option value="stocktake_gain">Kiểm kê tăng</option>
+                  <option value="stocktake_loss">Kiểm kê giảm</option>
+                </SelectInput>
+                <DateRangePicker value={dateRange} onChange={setDateRange} />
+              </div>
+            }
+          />
+        </div>
+        <div className="px-3 pb-5 pt-3">
+          <DataTableFrame>
+            <table className="w-full min-w-[980px] text-left text-sm">
+              <thead className="bg-surface-container-low text-xs uppercase tracking-wide text-outline">
                 <tr>
-                  <td
-                    colSpan={8}
-                    className="px-4 py-12 text-center text-outline"
-                  >
-                    Chưa có giao dịch kho phù hợp.
-                  </td>
+                  <th className="px-4 py-3 font-semibold">Thời gian</th>
+                  <th className="px-4 py-3 font-semibold">Mã phiếu</th>
+                  <th className="px-4 py-3 font-semibold">Nguyên liệu</th>
+                  <th className="px-4 py-3 font-semibold">Loại</th>
+                  <th className="px-4 py-3 text-right font-semibold">Số lượng</th>
+                  <th className="px-4 py-3 text-right font-semibold">Giá vốn</th>
+                  <th className="px-4 py-3 text-right font-semibold">
+                    Thành tiền
+                  </th>
+                  <th className="px-4 py-3 font-semibold">Kho</th>
                 </tr>
-              ) : (
-                pageRows.map((movement) => (
-                  <tr
-                    key={movement.id}
-                    className="hover:bg-surface-container-low/60"
-                  >
-                    <td className="px-4 py-3 text-outline">
-                      {formatMovementDate(movement.created_at)}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-on-surface">
-                      {movement.reference_code || "—"}
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-on-surface">
-                      {movement.ingredient_name}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge
-                        tone={
-                          movement.direction === "in" ? "success" : "warning"
-                        }
-                      >
-                        {movement.is_reversal
-                          ? "Hoàn tác phiếu nhập"
-                          : movementTypeLabel(
-                              movement.movement_type as StockDocumentType,
-                            )}
-                      </StatusBadge>
-                    </td>
+              </thead>
+              <tbody className="divide-y divide-outline-variant">
+                {pageRows.length === 0 ? (
+                  <tr>
                     <td
-                      className={cn(
-                        "px-4 py-3 text-right font-semibold",
-                        movement.direction === "in"
-                          ? "text-success"
-                          : "text-error",
-                      )}
+                      colSpan={8}
+                      className="px-4 py-12 text-center text-outline"
                     >
-                      {movement.signed_quantity > 0 ? "+" : ""}
-                      {formatNumber(movement.signed_quantity)}{" "}
-                      {movement.unit_symbol}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {formatVnd(movement.unit_cost)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold">
-                      {formatVnd(movement.total_cost)}
-                    </td>
-                    <td className="px-4 py-3 text-outline">
-                      {movement.warehouse_name || "Kho chính"}
+                      Chưa có giao dịch kho phù hợp.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </DataTableFrame>
-        <Pagination
-          page={currentPage}
-          totalPages={totalPages}
-          onPageChange={setPage}
-        />
-      </div>
-    </Panel>
+                ) : (
+                  pageRows.map((movement) => (
+                    <tr
+                      key={movement.id}
+                      className="hover:bg-surface-container-low/60"
+                    >
+                      <td className="px-4 py-3 text-outline">
+                        {formatMovementDate(movement.created_at)}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-on-surface">
+                        {movement.reference_code || "—"}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-on-surface">
+                        {movement.ingredient_name}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge
+                          tone={
+                            movement.direction === "in" ? "success" : "warning"
+                          }
+                        >
+                          {movement.is_reversal
+                            ? "Hoàn tác phiếu nhập"
+                            : movementTypeLabel(
+                                movement.movement_type as StockDocumentType,
+                              )}
+                        </StatusBadge>
+                      </td>
+                      <td
+                        className={cn(
+                          "px-4 py-3 text-right font-semibold",
+                          movement.direction === "in"
+                            ? "text-success"
+                            : "text-error",
+                        )}
+                      >
+                        {movement.signed_quantity > 0 ? "+" : ""}
+                        {formatNumber(movement.signed_quantity)}{" "}
+                        {movement.unit_symbol}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {formatVnd(movement.unit_cost)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold">
+                        {formatVnd(movement.total_cost)}
+                      </td>
+                      <td className="px-4 py-3 text-outline">
+                        {movement.warehouse_name || "Kho chính"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </DataTableFrame>
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+          />
+        </div>
+      </Panel>
+    </PageShell>
   );
 }
 
@@ -9779,7 +10026,7 @@ function WasteScreen() {
   const visibleWasteRecords = wasteRecordList.filter(
     (record) => recordFilter === "all" || record.status === recordFilter,
   );
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(
     1,
     Math.ceil(visibleWasteRecords.length / pageSize),
@@ -9886,11 +10133,11 @@ function WasteScreen() {
                   <Filter className="h-4 w-4" />
                 </IconButton>
                 {isFilterOpen && (
-                  <div className="absolute right-0 top-11 z-20 w-44 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest py-1 shadow-(--shadow-level-2)">
+                  <div className="absolute right-0 top-11 z-20 w-max min-w-[148px] overflow-hidden rounded-[6px] border border-outline-variant bg-surface-container-lowest py-1 shadow-(--shadow-level-2)">
                     {filterOptions.map((option) => (
                       <button
                         className={cn(
-                          "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-bold transition-colors hover:bg-surface-container-low",
+                          "flex w-full items-center justify-between gap-4 whitespace-nowrap px-3 py-1.5 text-left text-xs font-semibold transition-colors hover:bg-surface-container-low",
                           recordFilter === option.id
                             ? "text-primary"
                             : "text-on-surface",
@@ -10061,9 +10308,9 @@ function CreateWasteDrawer({
   if (!open) return null;
 
   const inputClass =
-    "h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary";
+    "h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-[#9aa0ad] outline-none focus:border-primary";
   const textareaClass =
-    "w-full rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary resize-none";
+    "w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest p-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-[#9aa0ad] outline-none focus:border-primary resize-none";
 
   const updateField = (field: keyof typeof formData, value: string) => {
     setFormData((current) => ({ ...current, [field]: value }));
@@ -10331,7 +10578,7 @@ function WasteScreen() {
   const stockCountRecords = wasteRecords.filter(
     (record) => record.sourceType === "stock_count",
   );
-  const pageSize = 10;
+  const pageSize = 15;
   const pageCount = Math.max(
     1,
     Math.ceil(visibleWasteRecords.length / pageSize),
@@ -11053,7 +11300,6 @@ function IngredientDetailDrawer({
       <Modal
         open={isEditOpen}
         title="Sửa nguyên liệu"
-        description="Cập nhật thông tin danh mục. Số tồn chỉ thay đổi qua nghiệp vụ kho."
         onClose={closeAction}
         closeDisabled={isActionSaving}
         onSubmit={(event) => {
@@ -11171,7 +11417,6 @@ function IngredientDetailDrawer({
       </Modal>
       <Modal
         closeDisabled={isCategorySaving}
-        description="Nhóm mới sẽ được chọn ngay cho nguyên liệu này."
         footer={
           <>
             <ActionButton
@@ -11215,7 +11460,6 @@ function IngredientDetailDrawer({
       <Modal
         open={isDeleteOpen}
         title="Xóa nguyên liệu"
-        description="Nguyên liệu đã phát sinh dữ liệu sẽ được ngừng sử dụng để giữ nguyên lịch sử kho."
         onClose={closeAction}
         closeDisabled={isActionSaving}
         footer={
@@ -11995,7 +12239,7 @@ function CreateSupplierPage({
                 onChange={(e) => handleChange("name", e.target.value)}
                 placeholder="VD: Công ty TNHH Rau Sạch DalatFarm"
                 className={cn(
-                  "h-9 w-full rounded-lg border bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none transition-colors",
+                  "h-9 w-full rounded-[6px] border bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none transition-colors",
                   errors.name
                     ? "border-error focus:ring-1 focus:ring-error"
                     : "border-outline-variant focus:border-primary",
@@ -12015,7 +12259,7 @@ function CreateSupplierPage({
                   value={formData.code}
                   onChange={(e) => handleChange("code", e.target.value)}
                   placeholder="VD: DLF-01"
-                  className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary"
+                  className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none focus:border-primary"
                 />
               </Field>
 
@@ -12023,7 +12267,7 @@ function CreateSupplierPage({
                 <SelectInput
                   value={formData.status}
                   onChange={(e) => handleChange("status", e.target.value)}
-                  className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface outline-none focus:border-primary"
+                  className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface outline-none focus:border-primary"
                 >
                   <option value="active">Đang cung cấp</option>
                   <option value="price_watch">Theo dõi giá</option>
@@ -12038,7 +12282,7 @@ function CreateSupplierPage({
                 value={formData.category}
                 onChange={(e) => handleChange("category", e.target.value)}
                 placeholder="VD: thịt beefsteak, thăn ngoại bò, sữa TH, rau Đà Lạt..."
-                className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary"
+                className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none focus:border-primary"
               />
             </Field>
           </DrawerSection>
@@ -12050,7 +12294,7 @@ function CreateSupplierPage({
                 value={formData.contactPerson}
                 onChange={(e) => handleChange("contactPerson", e.target.value)}
                 placeholder="VD: Chị Lan (Sales Manager)"
-                className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary"
+                className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none focus:border-primary"
               />
             </Field>
 
@@ -12062,7 +12306,7 @@ function CreateSupplierPage({
                   onChange={(e) => handleChange("phone", e.target.value)}
                   placeholder="VD: 090 112 2334"
                   className={cn(
-                    "h-9 w-full rounded-lg border bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none transition-colors",
+                    "h-9 w-full rounded-[6px] border bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none transition-colors",
                     errors.phone
                       ? "border-error focus:ring-1 focus:ring-error"
                       : "border-outline-variant focus:border-primary",
@@ -12081,7 +12325,7 @@ function CreateSupplierPage({
                   value={formData.email}
                   onChange={(e) => handleChange("email", e.target.value)}
                   placeholder="VD: sales@freshfarm.vn"
-                  className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary"
+                  className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none focus:border-primary"
                 />
               </Field>
             </div>
@@ -12092,7 +12336,7 @@ function CreateSupplierPage({
                 value={formData.address}
                 onChange={(e) => handleChange("address", e.target.value)}
                 placeholder="VD: Khu Nông nghiệp Công nghệ cao Củ Chi, TP.HCM"
-                className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary"
+                className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none focus:border-primary"
               />
             </Field>
           </DrawerSection>
@@ -12105,7 +12349,7 @@ function CreateSupplierPage({
                   value={formData.taxCode}
                   onChange={(e) => handleChange("taxCode", e.target.value)}
                   placeholder="VD: 0314567890"
-                  className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary"
+                  className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none focus:border-primary"
                 />
               </Field>
 
@@ -12113,7 +12357,7 @@ function CreateSupplierPage({
                 <SelectInput
                   value={formData.paymentTerms}
                   onChange={(e) => handleChange("paymentTerms", e.target.value)}
-                  className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface outline-none focus:border-primary"
+                  className="h-9 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-semibold text-on-surface outline-none focus:border-primary"
                 >
                   <option value="Thanh toán ngay khi giao (COD)">
                     Thanh toán ngay (COD)
@@ -12132,13 +12376,13 @@ function CreateSupplierPage({
                 value={formData.notes}
                 onChange={(e) => handleChange("notes", e.target.value)}
                 placeholder="VD: Giao hàng trước 09:00 sáng; yêu cầu kèm chứng nhận VietGAP và bảo quản mát < 8°C..."
-                className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-[13px] font-semibold text-on-surface placeholder:text-outline outline-none focus:border-primary resize-none"
+                className="w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest p-3 text-[13px] font-semibold text-on-surface placeholder:text-xs placeholder:font-normal placeholder:text-outline outline-none focus:border-primary resize-none"
               />
             </Field>
           </DrawerSection>
 
           {submitError && (
-            <div className="rounded-lg bg-error-container px-4 py-3 text-xs font-bold text-error">
+            <div className="rounded-[6px] bg-error-container px-4 py-3 text-xs font-bold text-error">
               {submitError}
             </div>
           )}
@@ -12168,7 +12412,7 @@ function Drawer({
   return (
     <div className="inventory-drawer z-40 flex min-h-0 flex-col overflow-hidden bg-background text-on-surface">
       <main className="min-h-0 flex-1 overflow-y-auto bg-background">
-        <div className="mx-auto grid w-full max-w-[1480px] gap-4 px-4 py-5 sm:px-6 lg:px-8">
+        <div className="flex w-full flex-col gap-4 p-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
             {showHeading ? (
               <div className="min-w-0">
@@ -12196,7 +12440,7 @@ function Drawer({
       </main>
       {footer && (
         <footer className="shrink-0 border-t border-outline-variant bg-surface-container-lowest shadow-[0_-8px_24px_rgba(15,23,42,0.04)]">
-          <div className="mx-auto w-full max-w-[1480px] px-4 py-4 sm:px-6 lg:px-8">
+          <div className="w-full px-4 py-3">
             {footer}
           </div>
         </footer>
@@ -12213,7 +12457,7 @@ function InfoBlock({
   title: string;
 }) {
   return (
-    <section className="rounded-lg border border-outline-variant p-4">
+    <section className="rounded-[6px] border border-outline-variant p-4">
       <h3 className="mb-3 text-sm font-semibold">{title}</h3>
       <div className="grid gap-2">
         {rows.map(([label, value]) => (
@@ -12242,7 +12486,7 @@ function DrawerSection({
     <section
       className={cn(
         "grid gap-3",
-        framed && "rounded-lg border border-outline-variant p-4",
+        framed && "rounded-[6px] border border-outline-variant p-4",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">

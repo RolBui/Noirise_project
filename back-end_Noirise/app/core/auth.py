@@ -170,6 +170,8 @@ def canonical_role(role: str) -> str:
 
 ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": (
+        "system.admin.access", "system.inventory.access", "system.pos.access",
+        "system.kds.access", "system.staff.access",
         "staff.view", "staff.manage", "staff.permissions.manage", "branch.view",
         "branch.manage", "reports.view", "inventory.view", "inventory.manage",
         "inventory.warehouses.view", "inventory.warehouses.manage",
@@ -177,25 +179,29 @@ ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
         "inventory.stocktake", "inventory.ledger", "inventory.transfer", "inventory.waste",
         "purchasing.manage", "accounting.view", "pos.view", "pos.manage",
         "kitchen.use", "kitchen.manage", "menu.view", "menu.manage",
-        "recipe.manage",
+        "recipe.manage", "promotion.manage",
     ),
     "branch_manager": (
+        "system.admin.access", "system.inventory.access", "system.pos.access",
+        "system.kds.access", "system.staff.access",
         "staff.view", "reports.view", "branch.view", "branch.manage",
         "inventory.view", "inventory.manage",
         "inventory.warehouses.view", "purchasing.manage", "pos.view", "pos.manage",
         "kitchen.use", "kitchen.manage", "menu.view", "menu.manage",
-        "recipe.manage",
+        "recipe.manage", "promotion.manage",
     ),
     "warehouse_manager": (
-        "inventory.view", "inventory.manage", "inventory.warehouses.view", "purchasing.manage"
+        "system.inventory.access", "inventory.view", "inventory.manage",
+        "inventory.warehouses.view", "purchasing.manage"
     ),
-    "kitchen_staff": ("inventory.view", "kitchen.use"),
+    "kitchen_staff": ("system.kds.access", "inventory.view", "kitchen.use"),
     "head_chef": (
+        "system.admin.access", "system.inventory.access", "system.kds.access",
         "reports.view", "inventory.view", "kitchen.use", "kitchen.manage", "menu.view",
         "menu.manage", "recipe.manage", "inventory.waste",
     ),
-    "cashier": ("pos.manage",),
-    "server": ("pos.view",),
+    "cashier": ("system.pos.access", "pos.manage"),
+    "server": ("system.staff.access", "pos.view"),
 }
 
 
@@ -225,6 +231,11 @@ PERMISSION_IMPLICATIONS: dict[str, tuple[str, ...]] = {
 
 
 PERMISSION_CATALOG: tuple[dict[str, str], ...] = (
+    {"code": "system.admin.access", "label": "Truy cập Quản trị", "group": "Hệ thống"},
+    {"code": "system.inventory.access", "label": "Truy cập Kho", "group": "Hệ thống"},
+    {"code": "system.pos.access", "label": "Truy cập POS", "group": "Hệ thống"},
+    {"code": "system.kds.access", "label": "Truy cập KDS", "group": "Hệ thống"},
+    {"code": "system.staff.access", "label": "Truy cập Phục vụ (Mobile/Tablet)", "group": "Hệ thống"},
     {"code": "staff.view", "label": "Xem nhân sự", "group": "Nhân sự"},
     {"code": "staff.manage", "label": "Tạo, sửa, xóa nhân sự", "group": "Nhân sự"},
     {"code": "staff.permissions.manage", "label": "Phân quyền cho nhân sự", "group": "Nhân sự"},
@@ -249,6 +260,7 @@ PERMISSION_CATALOG: tuple[dict[str, str], ...] = (
     {"code": "kitchen.manage", "label": "Quản lý bếp / KDS", "group": "Bếp"},
     {"code": "menu.view", "label": "Xem thực đơn", "group": "Thực đơn"},
     {"code": "menu.manage", "label": "Tạo và chỉnh sửa món", "group": "Thực đơn"},
+    {"code": "promotion.manage", "label": "Quản lý chương trình khuyến mãi", "group": "POS"},
     {"code": "recipe.manage", "label": "Quản lý công thức / định lượng", "group": "Định lượng"},
 )
 
@@ -296,6 +308,25 @@ def effective_permissions(
     return sorted(expand_permissions(permissions))
 
 
+WORKSPACE_PERMISSIONS: tuple[tuple[str, str], ...] = (
+    ("admin", "system.admin.access"),
+    ("inventory", "system.inventory.access"),
+    ("pos", "system.pos.access"),
+    ("kds", "system.kds.access"),
+    ("staff", "system.staff.access"),
+)
+
+
+def accessible_workspaces(role: str, permissions: set[str]) -> list[str]:
+    if canonical_role(role) == "admin":
+        return [workspace for workspace, _ in WORKSPACE_PERMISSIONS]
+    return [
+        workspace
+        for workspace, permission in WORKSPACE_PERMISSIONS
+        if permission in permissions
+    ]
+
+
 def serialize_auth_user(context: AuthenticatedUser) -> dict:
     user = context.user
     if context.audience == "supplier" and context.supplier_membership:
@@ -329,6 +360,7 @@ def serialize_auth_user(context: AuthenticatedUser) -> dict:
         "role": role,
         "roleLabel": role_label(role, "internal"),
         "permissions": sorted(permissions),
+        "workspaces": accessible_workspaces(role, permissions),
         "branchId": branch.id if branch else None,
         "branch": branch.name if branch else "Noirise",
     }

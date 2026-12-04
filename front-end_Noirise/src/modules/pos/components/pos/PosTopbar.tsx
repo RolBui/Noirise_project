@@ -7,6 +7,7 @@ import {
   Sun,
   Moon,
   Bell,
+  LayoutGrid,
 } from "lucide-react";
 import { type AuthUser } from "../../api";
 
@@ -93,6 +94,19 @@ export const PosTopbar: React.FC<PosTopbarProps> = ({
           <FileText size={15} />
           <span>Ghi chú đơn</span>
         </button>
+
+        {/* Dark mode button */}
+        {(user.role === "admin" || (user.workspaces?.length ?? 0) > 1) && (
+          <button
+            type="button"
+            onClick={() => window.location.assign("/workspace")}
+            className="pos-header-icon-btn"
+            title="Đổi hệ thống"
+            aria-label="Đổi hệ thống"
+          >
+            <LayoutGrid size={18} />
+          </button>
+        )}
 
         {/* Dark mode button */}
         <button

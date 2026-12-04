@@ -11,6 +11,7 @@ from app.api.routes.kitchen import (
     close_pos_table_session,
     create_station,
     create_temporary_pos_table,
+    create_ticket_batch,
     create_ticket,
     delete_station,
     delete_pos_table,
@@ -159,6 +160,36 @@ class KitchenWorkflowTest(unittest.TestCase):
         self.assertEqual(first["id"], second["id"])
         self.assertEqual(self.db.query(models.KitchenTicket).count(), 1)
 
+    def test_batch_ticket_creates_one_ticket_per_dish(self) -> None:
+        payload = schemas.KitchenTicketCreate(
+            source_order_id="POS-BATCH-001",
+            table_name="Table 1",
+            items=[
+                schemas.KitchenTicketItemCreate(
+                    menu_item_id=self.menu_item.id,
+                    quantity=1,
+                ),
+                schemas.KitchenTicketItemCreate(
+                    item_name="Iced tea",
+                    station_id=self.station.id,
+                    quantity=2,
+                ),
+            ],
+        )
+
+        first = create_ticket_batch(payload, self.context, self.db)
+        second = create_ticket_batch(payload, self.context, self.db)
+
+        self.assertEqual(len(first["tickets"]), 2)
+        self.assertTrue(all(len(ticket["items"]) == 1 for ticket in first["tickets"]))
+        self.assertEqual(first["tickets"][0]["items"][0]["quantity"], 1)
+        self.assertEqual(first["tickets"][1]["items"][0]["quantity"], 2)
+        self.assertEqual(
+            [ticket["id"] for ticket in first["tickets"]],
+            [ticket["id"] for ticket in second["tickets"]],
+        )
+        self.assertEqual(self.db.query(models.KitchenTicket).count(), 2)
+
     def test_printing_ticket_is_persisted_and_counted(self) -> None:
         ticket = self.create_sample_ticket()
         self.assertEqual(ticket["print_status"], "pending")
@@ -213,6 +244,10 @@ class KitchenWorkflowTest(unittest.TestCase):
         self.assertEqual(dashboard["kpis"]["low_stock_count"], 1)
         self.assertEqual(dashboard["kpis"]["critical_stock_count"], 1)
         self.assertEqual(dashboard["recent_orders"][0]["ticket_no"], ticket["ticket_no"])
+        self.assertEqual(
+            len(dashboard_snapshot(self.context, self.db, "30d")["order_trend"]),
+            30,
+        )
 
     def test_pos_bootstrap_and_menu_item_routing(self) -> None:
         self.membership.role = "cashier"
@@ -228,6 +263,7 @@ class KitchenWorkflowTest(unittest.TestCase):
         self.assertEqual(
             bootstrap["menu_items"][0]["station_id"], self.station.id
         )
+        self.assertFalse(bootstrap["can_manage_shift_tables"])
 
         ticket = create_ticket(
             schemas.KitchenTicketCreate(
@@ -288,6 +324,17 @@ class KitchenWorkflowTest(unittest.TestCase):
             )
         self.assertEqual(caught.exception.status_code, 409)
 
+        cancelled = close_pos_table_session(table["id"], self.context, self.db)
+        self.assertEqual(cancelled["status"], "available")
+
+        opened = upsert_pos_table_session(
+            table["id"],
+            schemas.DiningTableSessionUpsert(covers=4),
+            self.context,
+            self.db,
+        )
+        self.assertEqual(opened["status"], "occupied")
+
         create_ticket(
             schemas.KitchenTicketCreate(
                 source_order_id="POS-TEMP-001",
@@ -312,31 +359,9 @@ class KitchenWorkflowTest(unittest.TestCase):
         self.assertEqual(refreshed["current_total"], 500000)
         self.assertEqual(refreshed["active_ticket_count"], 1)
 
-        closed = close_pos_table_session(
-            table["id"], self.context, self.db
-        )
-        self.assertEqual(closed["status"], "available")
-        edited = update_pos_table(
-            table["id"],
-            schemas.PosDiningTableUpdate(
-                name="Event table 02",
-                capacity=8,
-            ),
-            self.context,
-            self.db,
-        )
-        self.assertEqual(edited["name"], "Event table 02")
-        self.assertEqual(edited["capacity"], 8)
-        disabled = update_pos_table_shift(
-            table["id"],
-            schemas.DiningTableShiftUpdate(service_active=False),
-            self.context,
-            self.db,
-        )
-        self.assertFalse(disabled["service_active"])
-        removed = delete_pos_table(table["id"], self.context, self.db)
-        self.assertTrue(removed["deleted"])
-        self.assertTrue(removed["archived"])
+        with self.assertRaises(HTTPException) as caught:
+            close_pos_table_session(table["id"], self.context, self.db)
+        self.assertEqual(caught.exception.status_code, 409)
 
 
 if __name__ == "__main__":

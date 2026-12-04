@@ -1,6 +1,8 @@
-import React, { useState } from "react";
-import { CreditCard, Banknote, QrCode, X, Check, Printer } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { CreditCard, Banknote, QrCode, X, Check } from "lucide-react";
 import { type CartLineItem } from "./OrderItem";
+
+type PaymentMethod = "cash" | "qr" | "card";
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -12,7 +14,19 @@ interface CheckoutModalProps {
   discountCode?: string;
   taxAmt: number;
   totalAmt: number;
-  onConfirmCheckout: (paymentMethod: "cash" | "qr" | "card", cashGiven?: number) => void;
+  onConfirmCheckout: (
+    paymentMethod: PaymentMethod,
+    cashGiven?: number,
+    cardReference?: string,
+  ) => void;
+}
+
+function formatVnd(value: number) {
+  return new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
@@ -20,172 +34,155 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onClose,
   items,
   tableName,
-  subtotal,
   discountAmt,
   discountCode,
-  taxAmt,
   totalAmt,
   onConfirmCheckout,
 }) => {
-  const [method, setMethod] = useState<"cash" | "qr" | "card">("cash");
+  const [method, setMethod] = useState<PaymentMethod>("cash");
   const [cashGiven, setCashGiven] = useState<number>(totalAmt);
+  const [cardReference, setCardReference] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setMethod("cash");
+    setCashGiven(totalAmt);
+    setCardReference("");
+  }, [isOpen, totalAmt]);
+
+  const cashShortfall = Math.max(0, totalAmt - cashGiven);
+  const changeAmt = Math.max(0, cashGiven - totalAmt);
+  const quickCashOptions = useMemo(
+    () =>
+      [
+        totalAmt,
+        Math.ceil(totalAmt / 20_000) * 20_000,
+        Math.ceil(totalAmt / 50_000) * 50_000,
+        Math.ceil(totalAmt / 100_000) * 100_000,
+        Math.ceil(totalAmt / 200_000) * 200_000,
+        Math.ceil(totalAmt / 500_000) * 500_000,
+      ].filter((value, index, values) => values.indexOf(value) === index),
+    [totalAmt],
+  );
 
   if (!isOpen) return null;
 
-  const formatVnd = (val: number) => {
-    return new Intl.NumberFormat("vi-VN", {
-      style: "currency",
-      currency: "VND",
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
-  const changeAmt = Math.max(0, cashGiven - totalAmt);
-
-  const quickCashOptions = [
-    totalAmt,
-    Math.ceil(totalAmt / 50000) * 50000,
-    Math.ceil(totalAmt / 100000) * 100000,
-    Math.ceil(totalAmt / 200000) * 200000,
-    Math.ceil(totalAmt / 500000) * 500000,
-  ].filter((v, idx, arr) => arr.indexOf(v) === idx && v >= totalAmt);
+  const submitDisabled = method === "cash" && cashShortfall > 0;
+  const ctaLabel =
+    method === "cash"
+      ? "Xác nhận tiền mặt"
+      : method === "qr"
+        ? `Tạo phiếu QR ${formatVnd(totalAmt)}`
+        : "Xác nhận thanh toán thẻ";
 
   return (
     <div className="pos-modal-overlay">
-      <div className="pos-checkout-modal">
-        {/* Modal Header */}
+      <div className="pos-checkout-modal" role="dialog" aria-modal="true" aria-label="Thanh toán hóa đơn">
         <div className="pos-checkout-header">
           <div>
             <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 700 }}>Thanh toán hóa đơn</h2>
-            <p style={{ margin: "2px 0 0 0", color: "#6b7280", fontSize: "13px" }}>
-              {tableName} • {items.reduce((s, it) => s + it.qty, 0)} món ăn
+            <p style={{ margin: "2px 0 0", color: "#6b7280", fontSize: "13px" }}>
+              {tableName} · {items.reduce((sum, item) => sum + item.qty, 0)} món ăn
             </p>
           </div>
-          <button type="button" className="pos-checkout-close" onClick={onClose}>
+          <button type="button" className="pos-checkout-close" onClick={onClose} aria-label="Đóng">
             <X size={18} />
           </button>
         </div>
 
-        {/* Modal Body */}
         <div className="pos-checkout-body">
-          {/* Amount Due Big Banner */}
           <div className="pos-checkout-amt-banner">
             <span>SỐ TIỀN CẦN THANH TOÁN</span>
             <strong>{formatVnd(totalAmt)}</strong>
             {discountAmt > 0 && (
               <small style={{ color: "#059669", fontWeight: 600 }}>
-                (Đã giảm {formatVnd(discountAmt)} từ mã {discountCode})
+                Đã giảm {formatVnd(discountAmt)}{discountCode ? ` từ mã ${discountCode}` : ""}
               </small>
             )}
           </div>
 
-          {/* Payment Method Tabs */}
-          <div className="pos-checkout-methods">
-            <button
-              type="button"
-              className={`pos-method-btn ${method === "cash" ? "active" : ""}`}
-              onClick={() => {
-                setMethod("cash");
-                setCashGiven(totalAmt);
-              }}
-            >
+          <div className="pos-checkout-methods" role="tablist" aria-label="Phương thức thanh toán">
+            <button type="button" className={`pos-method-btn ${method === "cash" ? "active" : ""}`} onClick={() => setMethod("cash")}>
               <Banknote size={22} />
               <span>Tiền mặt</span>
             </button>
-
-            <button
-              type="button"
-              className={`pos-method-btn ${method === "qr" ? "active" : ""}`}
-              onClick={() => setMethod("qr")}
-            >
+            <button type="button" className={`pos-method-btn ${method === "qr" ? "active" : ""}`} onClick={() => setMethod("qr")}>
               <QrCode size={22} />
               <span>Chuyển khoản QR</span>
             </button>
-
-            <button
-              type="button"
-              className={`pos-method-btn ${method === "card" ? "active" : ""}`}
-              onClick={() => setMethod("card")}
-            >
+            <button type="button" className={`pos-method-btn ${method === "card" ? "active" : ""}`} onClick={() => setMethod("card")}>
               <CreditCard size={22} />
-              <span>Quẹt thẻ POS</span>
+              <span>Thẻ / POS</span>
             </button>
           </div>
 
-          {/* Cash details */}
           {method === "cash" && (
             <div className="pos-cash-section">
               <div className="cash-input-row">
-                <label>Khách đưa:</label>
+                <label htmlFor="cash-given">Khách đưa</label>
                 <input
+                  id="cash-given"
                   type="number"
-                  value={cashGiven}
-                  onChange={(e) => setCashGiven(Number(e.target.value))}
+                  min={0}
                   step="1000"
+                  value={Number.isFinite(cashGiven) ? cashGiven : ""}
+                  onChange={(event) => setCashGiven(Number(event.target.value) || 0)}
+                  inputMode="numeric"
                 />
               </div>
-
-              {/* Quick Cash pills */}
-              <div className="quick-cash-pills">
-                {quickCashOptions.map((opt, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={cashGiven === opt ? "active" : ""}
-                    onClick={() => setCashGiven(opt)}
-                  >
-                    {formatVnd(opt)}
+              <div className="quick-cash-pills" aria-label="Chọn nhanh tiền khách đưa">
+                {quickCashOptions.map((amount) => (
+                  <button key={amount} type="button" className={cashGiven === amount ? "active" : ""} onClick={() => setCashGiven(amount)}>
+                    {amount === totalAmt ? "Đủ tiền" : formatVnd(amount)}
                   </button>
                 ))}
               </div>
-
-              {/* Change due */}
-              <div className="change-due-box">
-                <span>Tiền thối lại khách:</span>
-                <strong style={{ color: changeAmt >= 0 ? "#10b981" : "#ef4444" }}>
-                  {formatVnd(changeAmt)}
-                </strong>
+              <div className={`change-due-box ${cashShortfall > 0 ? "is-short" : ""}`}>
+                <span>{cashShortfall > 0 ? "Còn thiếu" : "Tiền thối khách"}</span>
+                <strong>{formatVnd(cashShortfall > 0 ? cashShortfall : changeAmt)}</strong>
               </div>
             </div>
           )}
 
-          {/* QR details */}
           {method === "qr" && (
-            <div className="pos-qr-section">
-              <div className="qr-box">
-                <QrCode size={110} color="#1f2937" />
-              </div>
-              <p>Quét mã VietQR trên ứng dụng ngân hàng / ví điện tử để thanh toán.</p>
-              <small>Hệ thống tự động ghi nhận khi tài khoản nhận được tiền.</small>
+            <div className="pos-qr-section pos-qr-intro">
+              <QrCode size={38} aria-hidden="true" />
+              <p>Hệ thống sẽ tạo phiếu thanh toán có QR động đúng số tiền và mã đơn.</p>
+              <small>Đưa phiếu cho khách quét; đơn chỉ hoàn tất khi SePay xác nhận tiền về.</small>
             </div>
           )}
 
-          {/* Card details */}
           {method === "card" && (
             <div className="pos-card-section">
-              <CreditCard size={44} color="#5865e8" />
-              <p>Mời khách chạm hoặc quẹt thẻ trên máy POS quẹt thẻ phụ.</p>
-              <small>Hỗ trợ thẻ ATM nội địa, Visa, Mastercard, JCB.</small>
+              <CreditCard size={36} color="#5865e8" />
+              <p>Xác nhận sau khi máy POS báo giao dịch thành công.</p>
+              <label className="pos-card-reference" htmlFor="card-reference">
+                <span>Mã giao dịch / 4 số cuối thẻ (không bắt buộc)</span>
+                <input
+                  id="card-reference"
+                  value={cardReference}
+                  onChange={(event) => setCardReference(event.target.value)}
+                  maxLength={120}
+                  placeholder="Ví dụ: 4821 hoặc mã POS"
+                />
+              </label>
             </div>
           )}
         </div>
 
-        {/* Modal Footer */}
         <div className="pos-checkout-footer">
-          <button type="button" className="btn-cancel" onClick={onClose}>
-            Hủy
-          </button>
+          <button type="button" className="btn-cancel" onClick={onClose}>Hủy</button>
           <button
             type="button"
             className="btn-complete-pay"
-            onClick={() => onConfirmCheckout(method, cashGiven)}
+            disabled={submitDisabled}
+            onClick={() => onConfirmCheckout(method, cashGiven, cardReference.trim() || undefined)}
           >
             <Check size={18} />
-            <span>Xác nhận & Hoàn tất (In bill)</span>
+            <span>{ctaLabel}</span>
           </button>
         </div>
       </div>
     </div>
   );
 };
-

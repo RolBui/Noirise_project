@@ -442,6 +442,12 @@ class DiningAreaCreate(BaseModel):
     display_order: int = 0
 
 
+class PosDiningAreaCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    code: str | None = Field(default=None, min_length=1, max_length=40)
+    display_order: int = 0
+
+
 class DiningAreaUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     display_order: int | None = None
@@ -453,9 +459,15 @@ class DiningTableCreate(BaseModel):
     code: str = Field(min_length=1, max_length=40)
     name: str = Field(min_length=1, max_length=120)
     capacity: int = Field(default=2, ge=1, le=100)
+    shape: str = Field(default="rectangle", pattern="^(rectangle|circle)$")
+    position_x: float | None = Field(default=None, ge=0, le=5000)
+    position_y: float | None = Field(default=None, ge=0, le=5000)
+    width: float | None = Field(default=None, gt=20, le=800)
+    height: float | None = Field(default=None, gt=20, le=800)
+    rotation: float = Field(default=0.0, ge=-360, le=360)
     status: str = Field(
         default="available",
-        pattern="^(available|occupied|reserved|disabled)$",
+        pattern="^(available|occupied|reserved|cleaning|dirty|disabled)$",
     )
     display_order: int = 0
 
@@ -464,6 +476,7 @@ class TemporaryDiningTableCreate(BaseModel):
     area_id: str
     name: str = Field(min_length=1, max_length=120)
     capacity: int = Field(default=2, ge=1, le=100)
+    shape: str = Field(default="rectangle", pattern="^(rectangle|circle)$")
     table_type: str = Field(
         default="temporary",
         pattern="^(permanent|temporary)$",
@@ -475,6 +488,7 @@ class PosDiningTableUpdate(BaseModel):
     code: str | None = Field(default=None, min_length=1, max_length=40)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     capacity: int | None = Field(default=None, ge=1, le=100)
+    shape: str | None = Field(default=None, pattern="^(rectangle|circle)$")
     table_type: str | None = Field(
         default=None,
         pattern="^(permanent|temporary)$",
@@ -485,7 +499,7 @@ class DiningTableShiftUpdate(BaseModel):
     capacity: int | None = Field(default=None, ge=1, le=100)
     status: str | None = Field(
         default=None,
-        pattern="^(available|occupied|reserved|dirty|disabled)$",
+        pattern="^(available|occupied|payment_pending|paid|cleaning|reserved|dirty|disabled)$",
     )
     service_active: bool | None = None
 
@@ -498,13 +512,60 @@ class DiningTableSessionUpsert(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class TableOpenRequest(BaseModel):
+    guest_count: int = Field(default=1, ge=1, le=100)
+    guest_name: str | None = Field(default=None, max_length=120)
+    guest_phone: str | None = Field(default=None, max_length=40)
+    server_name: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=120)
+
+
+class SessionGuestsUpdate(BaseModel):
+    delta: int | None = Field(default=None, ge=-100, le=100)
+    guest_count: int | None = Field(default=None, ge=1, le=100)
+    reason: str | None = Field(default=None, max_length=255)
+    version: int | None = Field(default=None, ge=1)
+
+
+class SessionTransferRequest(BaseModel):
+    target_table_id: str
+    version: int | None = Field(default=None, ge=1)
+
+
+class SessionVersionActionRequest(BaseModel):
+    version: int | None = Field(default=None, ge=1)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class FloorPlanTableItem(BaseModel):
+    id: str
+    x: float = Field(ge=0, le=5000)
+    y: float = Field(ge=0, le=5000)
+    width: float = Field(gt=20, le=800)
+    height: float = Field(gt=20, le=800)
+    rotation: float = Field(default=0.0, ge=-360, le=360)
+    shape: str | None = Field(default=None, pattern="^(rectangle|circle)$")
+
+
+class FloorPlanSaveRequest(BaseModel):
+    version: int = Field(ge=1)
+    canvas_width: int = Field(default=1200, ge=600, le=4000)
+    canvas_height: int = Field(default=720, ge=400, le=3000)
+    entrance_x: float = Field(default=48.0, ge=0, le=4000)
+    entrance_y: float = Field(default=320.0, ge=0, le=3000)
+    entrance_rotation: float = Field(default=0.0, ge=-360, le=360)
+    tables: list[FloorPlanTableItem] = Field(default_factory=list)
+
+
 class DiningTableUpdate(BaseModel):
     area_id: str | None = None
     name: str | None = Field(default=None, min_length=1, max_length=120)
     capacity: int | None = Field(default=None, ge=1, le=100)
+    shape: str | None = Field(default=None, pattern="^(rectangle|circle)$")
     status: str | None = Field(
         default=None,
-        pattern="^(available|occupied|reserved|disabled)$",
+        pattern="^(available|occupied|reserved|cleaning|disabled)$",
     )
     display_order: int | None = None
     active: bool | None = None
@@ -594,11 +655,7 @@ class PosOrderCreate(BaseModel):
     table_id: str | None = None
     table_name: str
     order_type: str = Field(default="dine_in", pattern="^(dine_in|takeaway)$")
-    subtotal: float = Field(default=0, ge=0)
-    discount_amt: float = Field(default=0, ge=0)
     discount_code: str | None = None
-    tax_amt: float = Field(default=0, ge=0)
-    total_amt: float = Field(default=0, ge=0)
     payment_method: str | None = None
     note: str | None = None
     status: str = Field(default="serving", pattern="^(serving|completed|cancelled)$")
@@ -607,9 +664,63 @@ class PosOrderCreate(BaseModel):
 
 class PosOrderPay(BaseModel):
     payment_method: str = Field(pattern="^(cash|qr|card)$")
-    discount_amt: float | None = None
-    discount_code: str | None = None
+    cash_received_amount: float | None = Field(default=None, ge=0)
+    card_reference: str | None = Field(default=None, max_length=120)
 
 
 class PosOrderCancel(BaseModel):
     cancel_reason: str = Field(min_length=1, max_length=255)
+
+
+class PromotionGiftItem(BaseModel):
+    menu_item_id: str = Field(min_length=1, max_length=36)
+    menu_item_name: str = Field(min_length=1, max_length=160)
+    quantity: int = Field(default=1, ge=1, le=50)
+
+
+class PromotionBase(BaseModel):
+    code: str = Field(min_length=2, max_length=40)
+    name: str = Field(min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=1000)
+    discount_type: str = Field(pattern="^(percentage|fixed|free_item)$")
+    discount_value: float = Field(ge=0)
+    gift_items: list[PromotionGiftItem] = Field(default_factory=list)
+    max_discount_amt: float | None = Field(default=None, ge=0)
+    min_order_amt: float = Field(default=0, ge=0)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    start_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    status: str = Field(default="draft", pattern="^(draft|active|paused)$")
+    usage_limit: int | None = Field(default=None, ge=1)
+    applies_dine_in: bool = True
+    applies_takeaway: bool = True
+
+
+class PromotionCreate(PromotionBase):
+    pass
+
+
+class PromotionUpdate(BaseModel):
+    code: str | None = Field(default=None, min_length=2, max_length=40)
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=1000)
+    discount_type: str | None = Field(default=None, pattern="^(percentage|fixed|free_item)$")
+    discount_value: float | None = Field(default=None, ge=0)
+    gift_items: list[PromotionGiftItem] | None = None
+    max_discount_amt: float | None = Field(default=None, ge=0)
+    min_order_amt: float | None = Field(default=None, ge=0)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    start_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    status: str | None = Field(default=None, pattern="^(draft|active|paused)$")
+    usage_limit: int | None = Field(default=None, ge=1)
+    applies_dine_in: bool | None = None
+    applies_takeaway: bool | None = None
+
+
+class PromotionQuote(BaseModel):
+    code: str | None = Field(default=None, max_length=40)
+    order_type: str = Field(default="dine_in", pattern="^(dine_in|takeaway)$")
+    items: list[PosOrderItemCreate]

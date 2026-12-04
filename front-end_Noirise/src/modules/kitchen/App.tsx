@@ -20,6 +20,7 @@ import {
   CheckCheck,
   Clock,
   FileText,
+  LayoutGrid,
   ChevronDown,
 } from "lucide-react";
 import {
@@ -570,6 +571,19 @@ export default function App() {
             )}
 
             {/* Toggle Chế độ tối - Vuông vức đồng bộ */}
+            {(user.role === "admin" || (user.workspaces?.length ?? 0) > 1) && (
+              <button
+                type="button"
+                className="kds-topbar-tab"
+                onClick={() => window.location.assign("/workspace")}
+                title="Đổi hệ thống"
+              >
+                <LayoutGrid size={16} />
+                <span>Hệ thống</span>
+              </button>
+            )}
+
+            {/* Toggle Chế độ tối - Vuông vức đồng bộ */}
             <label className="kds-topbar-tab kds-darkmode-tab" title="Chuyển chế độ giao diện">
               <input
                 type="checkbox"
@@ -1062,9 +1076,20 @@ function PrintSheet({ ticket }: { ticket: KitchenTicket }) {
     ? ticket.table_name.replace(/khu/i, "").trim().split(/[\s-]+/)[0].toUpperCase()
     : "A";
 
+  // Máy in nhiệt 80 mm dùng cuộn giấy liên tục. Đặt chiều cao vừa đủ theo
+  // nội dung để không kéo thừa cả một đoạn giấy 200 mm sau phiếu ngắn.
+  const itemHeight = ticket.items.reduce((total, item) => {
+    const nameLines = Math.max(1, Math.ceil(item.item_name.length / 28));
+    const noteLines = item.note ? Math.max(1, Math.ceil(item.note.length / 31)) : 0;
+    return total + 5 + nameLines * 5 + noteLines * 4;
+  }, 0);
+  const paperHeightMm = Math.min(180, Math.max(64, 43 + itemHeight + (ticket.note ? 8 : 0)));
+
   return (
-    <section className="print-sheet">
-      <div className="print-brand">QUÁN NƯỚNG</div>
+    <>
+      <style media="print">{`@page { size: 80mm ${paperHeightMm}mm; margin: 0; }`}</style>
+      <section className="print-sheet">
+      <div className="print-brand">NOIRISE</div>
       <div className="print-title">PHIẾU MÓN</div>
 
       <div className="print-meta-grid">
@@ -1107,7 +1132,8 @@ function PrintSheet({ ticket }: { ticket: KitchenTicket }) {
           <div className="print-general-note">* {ticket.note}</div>
         </>
       )}
-    </section>
+      </section>
+    </>
   );
 }
 

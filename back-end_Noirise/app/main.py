@@ -22,11 +22,15 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    app.include_router(api_router, prefix=settings.api_prefix)
+    app.include_router(api_router)
 
     @app.on_event("startup")
     def on_startup() -> None:
         init_db()
+        with SessionLocal() as session:
+            from app.seed import ensure_reference_units
+            ensure_reference_units(session)
+            session.commit()
         if settings.demo_seed_on_startup:
             with SessionLocal() as session:
                 seed_demo_data(session)

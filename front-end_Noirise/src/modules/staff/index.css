@@ -34,7 +34,7 @@ button {
   min-height: min(920px, calc(100vh - 44px));
   overflow: hidden;
   border: 1px solid #dbe3ef;
-  border-radius: 28px;
+  border-radius: 6px;
   background: #f4f7fb;
   box-shadow: 0 24px 80px rgba(15, 23, 42, 0.18);
 }
@@ -87,7 +87,7 @@ button {
 .avatar {
   display: grid;
   place-items: center;
-  border-radius: 14px;
+  border-radius: 6px;
   background: #5865e8;
   color: #fff;
 }
@@ -133,7 +133,7 @@ button {
   height: 42px;
   place-items: center;
   border: 1px solid #dbe3ef;
-  border-radius: 8px;
+  border-radius: 6px;
   background: #fff;
   color: #5865e8;
 }
@@ -141,7 +141,7 @@ button {
 .profile-card {
   gap: 14px;
   margin: 0 18px;
-  border-radius: 20px;
+  border-radius: 6px;
   background: #fff;
   padding: 16px;
   box-shadow: 0 16px 34px rgba(15, 23, 42, 0.08);
@@ -170,7 +170,7 @@ button {
 
 .quick-grid article {
   border: 1px solid #dbe3ef;
-  border-radius: 16px;
+  border-radius: 6px;
   background: #fff;
   padding: 12px;
 }
@@ -188,7 +188,7 @@ button {
 .report-panel {
   margin: 14px 18px 0;
   border: 1px solid #dbe3ef;
-  border-radius: 18px;
+  border-radius: 6px;
   background: #fff;
   box-shadow: 0 16px 34px rgba(15, 23, 42, 0.07);
 }
@@ -212,7 +212,7 @@ button {
   align-items: center;
   gap: 10px;
   border: 1px solid #dbe3ef;
-  border-radius: 8px;
+  border-radius: 6px;
   background: #fbfdff;
   color: #374151;
   padding: 10px;
@@ -281,7 +281,7 @@ button {
   align-items: center;
   gap: 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: #5865e8;
   color: #fff;
   padding: 0 12px;

@@ -52,10 +52,6 @@ html,
 body {
   margin: 0;
   padding: 0;
-  width: 100vw;
-  height: 100vh;
-  overflow: hidden;
-  background: var(--kds-bg);
   font-family:
     Inter,
     ui-sans-serif,
@@ -64,7 +60,6 @@ body {
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  color: var(--kds-text);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -145,7 +140,7 @@ button:disabled {
 .kds-brand-icon {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--kds-primary, #5865e8);
   color: #fff;
   display: grid;
@@ -240,7 +235,7 @@ button:disabled {
   height: 36px;
   background: #f8fafc;
   border: 1px solid var(--kds-border);
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 0 12px 0 34px;
   font-size: 13.5px;
   color: var(--kds-text-strong);
@@ -278,7 +273,7 @@ button:disabled {
   justify-content: center;
   padding: 0 16px;
   border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: #0f172a; /* Màu than chì đậm rõ nét, không bị xám mờ */
   font-size: 13.5px;
@@ -317,7 +312,7 @@ button:disabled {
   gap: 7px;
   padding: 0 14px;
   border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 8px;
+  border-radius: 6px;
   transition: all 0.15s ease;
   user-select: none;
   white-space: nowrap;
@@ -365,7 +360,7 @@ button:disabled {
   box-sizing: border-box;
   background: #ffffff;
   border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 8px;
+  border-radius: 6px;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
   padding: 0;
   z-index: 100;
@@ -444,7 +439,7 @@ button:disabled {
   width: 32px;
   height: 18px;
   background-color: #cbd5e1;
-  border-radius: 20px;
+  border-radius: 6px;
   transition: 0.2s;
   flex-shrink: 0;
 }
@@ -473,7 +468,7 @@ button:disabled {
 .kds-icon-btn {
   height: 40px;
   width: 40px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid rgba(0, 0, 0, 0.1);
   background: transparent;
   color: var(--kds-text-strong);
@@ -736,7 +731,7 @@ button:disabled {
 .kds-ticket {
   background: var(--kds-panel);
   border: 1px solid var(--kds-border);
-  border-radius: 8px;
+  border-radius: 6px;
   box-shadow: var(--kds-shadow);
   display: flex;
   flex-direction: column;
@@ -787,7 +782,7 @@ button:disabled {
 .kds-ticket-head {
   background: var(--kds-header);
   border-bottom: 1px solid var(--kds-header-border);
-  border-radius: 7px 7px 0 0;
+  border-radius: 6px 6px 0 0;
   padding: 10px 12px 8px 12px;
   display: flex;
   align-items: center;
@@ -1126,7 +1121,7 @@ button:disabled {
   width: 100%;
   max-width: 540px;
   background: #ffffff;
-  border-radius: 12px;
+  border-radius: 6px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
   display: flex;
   flex-direction: column;
@@ -1182,7 +1177,7 @@ button:disabled {
   gap: 10px;
   background: var(--kds-panel-alt);
   border: 1px solid var(--kds-border);
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 12px;
 }
 
@@ -1218,7 +1213,7 @@ button:disabled {
   padding: 10px 12px;
   background: #f8fafd;
   border: 1px solid #e1e9f1;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .kds-modal-foot {
@@ -1234,7 +1229,7 @@ button:disabled {
 .kds-btn-secondary {
   height: 44px;
   padding: 0 18px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   font-size: 14px;
@@ -1245,7 +1240,7 @@ button:disabled {
 .kds-btn-primary {
   height: 44px;
   padding: 0 22px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: none;
   background: var(--kds-primary, #5865e8);
   font-size: 14.5px;
@@ -1272,7 +1267,7 @@ button:disabled {
   width: 100%;
   max-width: 420px;
   background: #ffffff;
-  border-radius: 8px;
+  border-radius: 6px;
   box-shadow: 0 16px 40px rgba(12, 68, 104, 0.22);
   padding: 32px 28px;
   display: flex;
@@ -1338,7 +1333,7 @@ button:disabled {
   height: 44px;
   padding: 0 14px;
   border: 1.5px solid #d5e2ed;
-  border-radius: 8px;
+  border-radius: 6px;
   font-size: 14.5px;
   color: var(--kds-text-strong);
   outline: none;
@@ -1351,7 +1346,7 @@ button:disabled {
 
 .kds-login-submit {
   height: 48px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: none;
   background: var(--kds-primary, #5865e8);
   color: #ffffff;
@@ -1369,7 +1364,8 @@ button:disabled {
 
 @media print {
   @page {
-    size: 80mm 200mm;
+    /* Mặc định dự phòng; PrintSheet ghi đè bằng chiều cao theo nội dung. */
+    size: 80mm 80mm;
     margin: 0;
   }
 
@@ -1419,6 +1415,12 @@ button:disabled {
     font-size: 12.5px !important;
     line-height: 1.35 !important;
     color: #000000 !important;
+  }
+
+  /* POS print CSS is loaded globally; it hides all descendants by default. */
+  .print-sheet,
+  .print-sheet * {
+    visibility: visible !important;
   }
 
   .print-brand {

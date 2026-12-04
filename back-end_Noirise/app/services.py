@@ -862,22 +862,21 @@ def create_stock_document(
                 category_name = " ".join(
                     (line_payload.category_name or "").split()
                 )
-                if not category_name:
-                    raise ValueError(
-                        f"Ingredient category is required for new ingredient: {ingredient_name}"
+                category_label = "Chưa phân loại"
+                if category_name:
+                    category = db.scalar(
+                        select(models.IngredientCategory).where(
+                            models.IngredientCategory.branch_id == branch.id,
+                            func.lower(models.IngredientCategory.name)
+                            == category_name.lower(),
+                            models.IngredientCategory.active.is_(True),
+                        )
                     )
-                category = db.scalar(
-                    select(models.IngredientCategory).where(
-                        models.IngredientCategory.branch_id == branch.id,
-                        func.lower(models.IngredientCategory.name)
-                        == category_name.lower(),
-                        models.IngredientCategory.active.is_(True),
-                    )
-                )
-                if category is None:
-                    raise ValueError(
-                        f"Ingredient category is not available: {category_name}"
-                    )
+                    if category is None:
+                        raise ValueError(
+                            f"Ingredient category is not available: {category_name}"
+                        )
+                    category_label = category.name
                 for _ in range(20):
                     sku = f"#{secrets.randbelow(1_000_000):06d}"
                     if db.scalar(
@@ -894,7 +893,7 @@ def create_stock_document(
                     recipe_unit_id=source_unit.id,
                     sku=sku,
                     name=ingredient_name,
-                    category=category.name,
+                    category=category_label,
                     current_stock=0,
                     minimum_stock=0,
                     latest_unit_cost=0,
@@ -1403,8 +1402,15 @@ def apply_inventory_movement(
 
 def recipe_batch_cost(recipe: models.Recipe) -> float:
     return sum(
-        line.quantity * line.ingredient.latest_unit_cost for line in recipe.ingredients
+        recipe_line_stock_quantity(line) * line.ingredient.latest_unit_cost
+        for line in recipe.ingredients
     )
+
+
+def recipe_line_stock_quantity(line: models.RecipeIngredient) -> float:
+    """Return the inventory quantity required to yield the recipe amount."""
+    waste_percent = min(max(line.waste_percent or 0, 0), 99.99)
+    return line.quantity / (1 - waste_percent / 100)
 
 
 def recipe_cost(recipe: models.Recipe) -> float:
@@ -1453,11 +1459,13 @@ def serialize_recipe(recipe: models.Recipe) -> dict:
                     else (line.ingredient.recipe_unit or line.ingredient.unit).symbol
                 ),
                 "waste_percent": line.waste_percent,
-                "net_quantity": line.quantity * (1 - line.waste_percent / 100),
+                "net_quantity": line.quantity,
+                "stock_quantity": recipe_line_stock_quantity(line),
                 "unit_symbol": line.ingredient.unit.symbol,
                 "unit_cost": line.ingredient.latest_unit_cost,
-                "batch_line_cost": line.quantity * line.ingredient.latest_unit_cost,
-                "line_cost": (line.quantity * line.ingredient.latest_unit_cost)
+                "batch_line_cost": recipe_line_stock_quantity(line)
+                * line.ingredient.latest_unit_cost,
+                "line_cost": (recipe_line_stock_quantity(line) * line.ingredient.latest_unit_cost)
                 / max(recipe.yield_quantity, 0.000001),
             }
             for line in recipe.ingredients
@@ -1518,11 +1526,14 @@ def record_pos_sale_consumption(
     recipes_by_menu_item = {recipe.menu_item_id: recipe for recipe in recipes}
     quantities: dict[str, float] = defaultdict(float)
     missing_menu_item_ids: list[str] = []
+    missing_menu_item_names: list[str] = []
     notes: dict[str, list[str]] = defaultdict(list)
 
     for item in order.items:
         if not item.menu_item_id or item.menu_item_id not in recipes_by_menu_item:
             missing_menu_item_ids.append(item.menu_item_id or item.item_name)
+            if item.item_name and item.item_name not in missing_menu_item_names:
+                missing_menu_item_names.append(item.item_name)
             continue
         recipe = recipes_by_menu_item[item.menu_item_id]
         for line in recipe.ingredients:
@@ -1533,15 +1544,19 @@ def record_pos_sale_consumption(
             )
 
     if missing_menu_item_ids:
+        item_preview = ", ".join(missing_menu_item_names[:3])
+        if len(missing_menu_item_names) > 3:
+            item_preview = f"{item_preview} (+{len(missing_menu_item_names) - 3} món)"
         db.add(
             models.FoodCostAlert(
                 branch_id=branch_id,
                 severity="warning",
-                title=f"Đơn {order.order_code} có món chưa có công thức áp dụng",
+                title=f"Đơn {order.order_code} có món chưa gắn công thức",
                 description=(
-                    "Chưa ghi tiêu hao lý thuyết cho: "
-                    + ", ".join(str(item) for item in missing_menu_item_ids)
-                    + ". Hãy tạo và kích hoạt công thức trước khi đánh giá Food Cost."
+                    f"Chưa ghi tiêu hao lý thuyết cho: {item_preview}. "
+                    "Hãy tạo công thức để tính Food Cost."
+                    if item_preview
+                    else "Có món trong đơn chưa có công thức định lượng."
                 ),
                 cost_impact=0,
                 action="Tạo công thức",

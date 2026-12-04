@@ -13,6 +13,7 @@ import {
   TextInput,
 } from "@kitchenflow/ui";
 import { useAuth } from "../lib/auth";
+import { postLoginDestination } from "../lib/workspaces";
 
 export function Login() {
   const { login, user } = useAuth();
@@ -24,11 +25,11 @@ export function Login() {
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const from = searchParams.get("next") || "/";
+  const from = searchParams.get("next");
 
   useEffect(() => {
     if (user) {
-      router.replace(from);
+      router.replace(postLoginDestination(user, from));
     }
   }, [user, router, from]);
 
@@ -41,9 +42,9 @@ export function Login() {
     setError("");
     setIsSubmitting(true);
     try {
-      await login(email, password);
+      const authenticatedUser = await login(email, password);
       toast.success("Đăng nhập thành công.");
-      router.replace(from);
+      router.replace(postLoginDestination(authenticatedUser, from));
     } catch (loginError) {
       const message =
         loginError instanceof Error

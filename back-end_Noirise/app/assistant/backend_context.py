@@ -4,8 +4,8 @@ import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
-
-import httpx
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from app.assistant.config import Settings
 
@@ -79,16 +79,17 @@ class BackendContextGateway:
                 if endpoint_id not in endpoint_ids:
                     endpoint_ids.append(endpoint_id)
 
-        headers = {"Authorization": f"Bearer {token}"}
-        async with httpx.AsyncClient(
-            base_url=self.settings.backend_api_url,
-            headers=headers,
-            timeout=self.settings.request_timeout_seconds,
-        ) as client:
-            results = await asyncio.gather(
-                *(self._fetch(client, ENDPOINTS[endpoint_id]) for endpoint_id in endpoint_ids),
-                return_exceptions=True,
-            )
+        results = await asyncio.gather(
+            *(
+                self._fetch(
+                    base_url=self.settings.backend_api_url,
+                    token=token,
+                    endpoint=ENDPOINTS[endpoint_id],
+                )
+                for endpoint_id in endpoint_ids
+            ),
+            return_exceptions=True,
+        )
 
         for endpoint_id, result in zip(endpoint_ids, results):
             endpoint = ENDPOINTS[endpoint_id]
@@ -108,11 +109,35 @@ class BackendContextGateway:
 
     async def _fetch(
         self,
-        client: httpx.AsyncClient,
+        *,
+        base_url: str,
+        token: str,
         endpoint: ContextEndpoint,
     ) -> tuple[int, Any]:
-        response = await client.get(endpoint.path)
-        if response.status_code != 200:
-            return response.status_code, None
-        return response.status_code, response.json()
+        return await asyncio.to_thread(
+            self._fetch_sync,
+            base_url=base_url,
+            token=token,
+            endpoint=endpoint,
+        )
+
+    def _fetch_sync(
+        self,
+        *,
+        base_url: str,
+        token: str,
+        endpoint: ContextEndpoint,
+    ) -> tuple[int, Any]:
+        request = Request(
+            f"{base_url.rstrip('/')}{endpoint.path}",
+            headers={"Authorization": f"Bearer {token}"},
+            method="GET",
+        )
+        try:
+            with urlopen(request, timeout=self.settings.request_timeout_seconds) as response:
+                if response.status != 200:
+                    return response.status, None
+                return response.status, json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            return error.code, None
 

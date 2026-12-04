@@ -46,7 +46,6 @@ import {
   Sliders,
   Target,
   Trash2,
-  TrendingDown,
   TrendingUp,
   UtensilsCrossed,
   X,
@@ -79,6 +78,8 @@ import {
   type WasteRecordDto,
 } from "../lib/api";
 import { cn } from "../lib/utils";
+import { useClientPagination } from "../lib/pagination";
+import { Pagination } from "@/src/components/ui/app-pagination";
 
 type SectionId =
   | "food-cost-dashboard"
@@ -88,11 +89,11 @@ type SectionId =
   | "cost-alerts";
 
 const routeMap: Record<SectionId, string> = {
-  "food-cost-dashboard": "/food-cost",
-  "recipe-costing": "/food-cost/recipes",
-  variance: "/food-cost/variance",
-  "waste-impact": "/food-cost/waste",
-  "cost-alerts": "/food-cost/alerts",
+  "food-cost-dashboard": "/admin/food-cost",
+  "recipe-costing": "/admin/food-cost/recipes",
+  variance: "/admin/food-cost/variance",
+  "waste-impact": "/admin/food-cost/waste",
+  "cost-alerts": "/admin/food-cost/alerts",
 };
 
 function normalizeSearchText(value: string) {
@@ -129,61 +130,41 @@ function formatNumber(value: number | null | undefined, digits = 1) {
   }).format(value ?? 0);
 }
 
-/* ==========================================================================
-   MENU ENGINEERING (BCG MATRIX) CLASSIFICATION
-   - Stars: Low Cost (<= 32%) & High Volume
-   - Plowhorses: High Cost (> 32%) & High Volume -> TẬP TRUNG TỐI ƯU 10-20%
-   - Puzzles: Low Cost (<= 32%) & Low Volume -> Cần Upsell
-   - Dogs: High Cost (> 32%) & Low Volume -> Cân nhắc loại bỏ
-   ========================================================================== */
-type MenuQuadrant = "star" | "plowhorse" | "puzzle" | "dog";
+const vietnamDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const vietnamDateTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  dateStyle: "short",
+  timeStyle: "short",
+});
 
-interface MenuClassification {
-  quadrant: MenuQuadrant;
-  label: string;
-  badgeTone: "success" | "warning" | "primary" | "danger";
-  description: string;
-  recommendation: string;
+function vietnamDateKey(value: string) {
+  const parts = vietnamDateFormatter.formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-function classifyMenuItem(recipe: RecipeDto, salesEstimate = 20): MenuClassification {
-  const isLowCost = recipe.food_cost_percent <= (recipe.target_food_cost_percent || 32);
-  const isHighVolume = salesEstimate >= 20;
+function formatVietnamDateTime(value: string) {
+  return vietnamDateTimeFormatter.format(new Date(value));
+}
 
-  if (isLowCost && isHighVolume) {
-    return {
-      quadrant: "star",
-      label: "⭐ Ngôi sao (Star)",
-      badgeTone: "success",
-      description: "Lãi cao & Bán chạy",
-      recommendation: "Giữ nguyên định lượng, ưu tiên hiển thị đầu menu.",
-    };
-  }
-  if (!isLowCost && isHighVolume) {
-    return {
-      quadrant: "plowhorse",
-      label: "🐎 Ngựa thồ (Plowhorse)",
-      badgeTone: "warning",
-      description: "Bán chạy nhưng Food Cost cao",
-      recommendation: "Trọng tâm giảm 10-20% cost: Giảm 5-10g portion hoặc tăng giá 5-8%.",
-    };
-  }
-  if (isLowCost && !isHighVolume) {
-    return {
-      quadrant: "puzzle",
-      label: "🧩 Câu đố (Puzzle)",
-      badgeTone: "primary",
-      description: "Lãi rất tốt nhưng ít người gọi",
-      recommendation: "Đào tạo nhân viên gợi ý (upsell) hoặc ghép vào combo.",
-    };
-  }
-  return {
-    quadrant: "dog",
-    label: "🐶 Chó mực (Dog)",
-    badgeTone: "danger",
-    description: "Lãi thấp & Bán chậm",
-    recommendation: "Cân nhắc bỏ món để giải phóng vốn tồn kho và tránh ôi thiu.",
-  };
+interface FoodCostStatus {
+  label: string;
+  tone: "success" | "danger";
+  difference: number;
+}
+
+function getFoodCostStatus(recipe: RecipeDto): FoodCostStatus {
+  const target = recipe.target_food_cost_percent ?? 30;
+  const difference = recipe.food_cost_percent - target;
+  return difference > 0
+    ? { label: "Vượt mục tiêu", tone: "danger", difference }
+    : { label: "Trong mục tiêu", tone: "success", difference: Math.abs(difference) };
 }
 
 /* Dữ liệu chuẩn đồng bộ 100% với Backend API & Cơ sở dữ liệu kitchen_db */
@@ -879,7 +860,9 @@ function RecipeEditorModal({
   const estimatedBatchCost = lines.reduce((total, line) => {
     const ingredient = ingredients.find((item) => item.id === line.ingredientId);
     const unitCost = ingredient?.average_unit_cost || ingredient?.latest_unit_cost || 0;
-    return total + unitCost * recipeQuantityInBaseUnit(line);
+    const wastePercent = Math.min(Math.max(Number(line.wastePercent) || 0, 0), 99.99);
+    const requiredStockQuantity = recipeQuantityInBaseUnit(line) / (1 - wastePercent / 100);
+    return total + unitCost * requiredStockQuantity;
   }, 0);
   const estimatedPortionCost = estimatedBatchCost / Math.max(Number(yieldQuantity) || 1, 1);
 
@@ -937,11 +920,6 @@ function RecipeEditorModal({
     <Modal
       open
       title={recipe ? `Chỉnh sửa công thức: ${recipe.dish}` : "Tạo công thức định lượng"}
-      description={
-        recipe
-          ? "Cập nhật định lượng và tỷ lệ hao hụt nguyên liệu cho món ăn."
-          : "Lưu ở trạng thái nháp. Chỉ công thức đã kích hoạt mới được POS dùng để tính tiêu hao lý thuyết."
-      }
       onClose={onClose}
       onSubmit={handleSubmit}
       closeDisabled={submitting}
@@ -987,15 +965,15 @@ function RecipeEditorModal({
                     type="button"
                     role="option"
                     aria-selected={item.id === selectedMenuItemId}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-surface-container-low"
+                    className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-surface-container-low"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => selectMenuItem(item)}
                   >
-                    <span className="min-w-0 truncate font-medium text-on-surface">{item.name}</span>
-                    <span className="shrink-0 text-xs text-outline">{item.category || "Chưa phân nhóm"} · {formatVnd(item.selling_price)}</span>
+                    <span className="min-w-0 truncate text-[13px] font-medium leading-5 text-on-surface">{item.name}</span>
+                    <span className="shrink-0 text-[11px] leading-4 text-outline">{item.category || "Chưa phân nhóm"} · {formatVnd(item.selling_price)}</span>
                   </button>
                 )) : (
-                  <p className="px-3 py-2 text-sm text-outline">Không tìm thấy món phù hợp trong thực đơn.</p>
+                  <p className="px-3 py-1.5 text-[13px] leading-5 text-outline">Không tìm thấy món phù hợp trong thực đơn.</p>
                 )}
               </div>
             ) : null}
@@ -1012,9 +990,6 @@ function RecipeEditorModal({
               <option key={category.id} value={category.id}>{category.name}</option>
             ))}
           </SelectInput>
-          {selectedMenuItem?.category_id ? (
-            <p className="mt-1 text-xs text-outline">Tự động lấy từ danh mục của món trong thực đơn.</p>
-          ) : null}
         </Field>
         <Field label="Giá bán">
           <TextInput type="number" min="0" value={sellingPrice} onChange={(event) => setSellingPrice(event.target.value)} placeholder="0" />
@@ -1069,10 +1044,10 @@ function RecipeEditorModal({
                     return (
                       <div role="listbox" className="kf-dropdown-scroll absolute z-30 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-outline-variant bg-surface-container-lowest py-1 shadow-lg">
                         {matchingIngredients.length ? matchingIngredients.map((ingredient) => (
-                          <button key={ingredient.id} type="button" role="option" className="flex w-full items-center px-3 py-2 text-left text-sm hover:bg-surface-container-low" onMouseDown={(event) => event.preventDefault()} onClick={() => selectIngredient(index, ingredient)}>
-                            <span className="min-w-0 truncate font-medium text-on-surface">{ingredient.name}</span>
+                          <button key={ingredient.id} type="button" role="option" className="flex w-full items-center px-3 py-1.5 text-left hover:bg-surface-container-low" onMouseDown={(event) => event.preventDefault()} onClick={() => selectIngredient(index, ingredient)}>
+                            <span className="min-w-0 truncate text-[13px] font-medium leading-5 text-on-surface">{ingredient.name}</span>
                           </button>
-                        )) : <p className="px-3 py-2 text-sm text-outline">Không tìm thấy nguyên liệu phù hợp.</p>}
+                        )) : <p className="px-3 py-1.5 text-[13px] leading-5 text-outline">Không tìm thấy nguyên liệu phù hợp.</p>}
                       </div>
                     );
                   })() : null}
@@ -1171,57 +1146,42 @@ function FoodCostDashboard({
         const margin = r.selling_price - r.recipe_cost;
         return margin > best.margin ? { dish: r.dish, margin } : best;
       },
-      { dish: "Chưa có", margin: 0 },
+      { dish: recipes.length ? "Chưa có" : "Chưa có công thức", margin: 0 },
     );
   }, [recipes]);
 
-  // Menu Engineering buckets
-  const menuBuckets = useMemo(() => {
-    const stars: RecipeDto[] = [];
-    const plowhorses: RecipeDto[] = [];
-    const puzzles: RecipeDto[] = [];
-    const dogs: RecipeDto[] = [];
-
-    recipes.forEach((r, idx) => {
-      // Mock sales estimate from index for realistic distribution
-      const sales = idx === 0 ? 35 : idx === 1 ? 25 : idx === 3 ? 86 : 12;
-      const c = classifyMenuItem(r, sales);
-      if (c.quadrant === "star") stars.push(r);
-      else if (c.quadrant === "plowhorse") plowhorses.push(r);
-      else if (c.quadrant === "puzzle") puzzles.push(r);
-      else dogs.push(r);
-    });
-
-    return { stars, plowhorses, puzzles, dogs };
-  }, [recipes]);
+  const foodCostGroups = useMemo(() => ({
+    overTarget: recipes.filter((recipe) => getFoodCostStatus(recipe).tone === "danger"),
+    withinTarget: recipes.filter((recipe) => getFoodCostStatus(recipe).tone === "success"),
+  }), [recipes]);
 
   return (
     <>
       {/* 4 Metric KPI Cards */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
-          icon={Calculator}
+          trend={recipes.length ? recipes.map((recipe) => recipe.food_cost_percent) : [0]}
           label="Food cost trung bình"
           value={`${formatNumber(averageFoodCost)}%`}
-          helper={`${highCostRecipes.length} món vượt trần mục tiêu`}
-          tone={averageFoodCost > 32 ? "warning" : "good"}
+          helper={recipes.length ? `${highCostRecipes.length} món vượt mục tiêu` : "Chưa có dữ liệu công thức"}
+          tone={highCostRecipes.length > 0 ? "warning" : "good"}
         />
         <MetricCard
-          icon={DollarSign}
+          trend={recipes.length ? recipes.map((recipe) => recipe.selling_price - recipe.recipe_cost) : [0]}
           label="Món lãi gộp cao nhất"
           value={bestMarginRecipe.dish}
-          helper={`Lãi gộp ${formatVnd(bestMarginRecipe.margin)}/đĩa`}
+          helper={recipes.length ? `Lãi gộp ${formatVnd(bestMarginRecipe.margin)}/phần` : "Tạo công thức để theo dõi lãi gộp"}
           tone="good"
         />
         <MetricCard
-          icon={Scale}
+          trend={variances.length ? variances.map((variance) => variance.variance_cost) : [0]}
           label="Thất thoát Actual vs Theory"
           value={formatVnd(totalVarianceCost)}
           helper={`${variances.length} nguyên liệu lệch bốc tay`}
           tone="danger"
         />
         <MetricCard
-          icon={Trash2}
+          trend={wasteRecords.length ? wasteRecords.map((record) => record.total_cost) : [0]}
           label="Hao hụt rác & hỏng (Waste)"
           value={formatVnd(totalWaste)}
           helper={`${wasteRecords.length} phiếu hao hụt đã ghi nhận`}
@@ -1229,11 +1189,10 @@ function FoodCostDashboard({
         />
       </section>
 
-      {/* Ma trận Menu Engineering (BCG Matrix) */}
       <Panel>
         <PanelHeader
           icon={Target}
-          title="Ma trận Menu Engineering (Chiến lược tối ưu 10% - 20% Food Cost)"
+          title="Theo dõi Food Cost theo mục tiêu"
           action={
             <ActionButton onClick={() => onSectionChange("recipe-costing")}>
               Xem tất cả giá vốn
@@ -1243,204 +1202,90 @@ function FoodCostDashboard({
         />
         <div className="p-5">
           <p className="mb-4 text-xs font-medium text-outline">
-            Phân tích 4 nhóm món ăn thực tế. Bấm vào bất kỳ món nào để mở <strong>Bộ mô phỏng What-If</strong> và xem phương án cắt giảm chi phí ngay lập tức:
+            So sánh giá vốn thực tế của từng món với mục tiêu Food Cost đã thiết lập. Bấm vào món để mở bộ mô phỏng và đánh giá phương án tối ưu.
           </p>
 
           <div className="grid gap-4 md:grid-cols-2">
-            {/* Nhóm 1: Ngựa thồ (Plowhorse) - ĐỐI TƯỢNG QUAN TRỌNG NHẤT */}
-            <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-4">
+            <div className="rounded-[6px] border border-red-200 bg-red-50/50 p-4">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500 text-white font-bold text-xs">
-                    🐎
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-bold text-amber-950">
-                      Ngựa thồ (Plowhorses) — CẦN TỐI ƯU GẤP
-                    </h3>
-                    <p className="text-[11px] font-semibold text-amber-800">
-                      Bán rất chạy nhưng Food Cost cao (&gt;32%)
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="text-sm font-bold text-red-950">Vượt mục tiêu Food Cost</h3>
+                  <p className="text-[11px] font-medium text-red-800">Cần xem lại giá nhập, định lượng, hao hụt hoặc giá bán.</p>
                 </div>
-                <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-xs font-bold text-amber-900">
-                  {menuBuckets.plowhorses.length} món
+                <span className="rounded-[6px] bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
+                  {foodCostGroups.overTarget.length} món
                 </span>
               </div>
-              <p className="mt-2.5 text-xs text-amber-900/90 leading-relaxed">
-                <strong>Giải pháp thực tế:</strong> Giảm nhẹ 5-10g nguyên liệu đắt nhất, thay thế đệm phụ hoặc tăng giá bán 5-8%. Đây là nguồn giúp nhà hàng <strong>giảm ngay 10-15% tổng chi phí</strong>.
-              </p>
-              <div className="mt-3 divide-y divide-amber-200/60 rounded-lg border border-amber-200 bg-white">
-                {menuBuckets.plowhorses.map((r) => (
-                  <div
-                    key={r.id}
-                    onClick={() => onOpenSimulator(r)}
-                    className="flex cursor-pointer items-center justify-between p-3 hover:bg-amber-50/80 transition-colors"
-                  >
-                    <div>
-                      <span className="text-xs font-bold text-on-surface hover:text-primary">
-                        {r.dish}
-                      </span>
-                      <p className="text-[11px] font-medium text-outline">
-                        Giá bán: {formatVnd(r.selling_price)} • Vốn: {formatVnd(r.recipe_cost)}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">
-                        Cost: {formatNumber(r.food_cost_percent)}%
-                      </span>
-                      <p className="mt-0.5 text-[10px] font-semibold text-primary underline">
-                        Mô phỏng tối ưu →
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Nhóm 2: Ngôi sao (Stars) */}
-            <div className="rounded-xl border border-emerald-300 bg-emerald-50/40 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white font-bold text-xs">
-                    ⭐
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-bold text-emerald-950">
-                      Ngôi sao (Stars) — GIỮ CHẤT LƯỢNG
-                    </h3>
-                    <p className="text-[11px] font-semibold text-emerald-800">
-                      Lãi gộp cao &amp; Bán chạy (Cost ≤ 32%)
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-full bg-emerald-200/80 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
-                  {menuBuckets.stars.length} món
-                </span>
-              </div>
-              <p className="mt-2.5 text-xs text-emerald-900/90 leading-relaxed">
-                <strong>Giải pháp thực tế:</strong> Tuyệt đối không cắt bớt định lượng làm giảm chất lượng. Đặt món ở vị trí đẹp nhất trên Menu và đào tạo nhân viên ưu tiên giới thiệu.
-              </p>
-              <div className="mt-3 divide-y divide-emerald-200/60 rounded-lg border border-emerald-200 bg-white">
-                {menuBuckets.stars.map((r) => (
-                  <div
-                    key={r.id}
-                    onClick={() => onOpenSimulator(r)}
-                    className="flex cursor-pointer items-center justify-between p-3 hover:bg-emerald-50/80 transition-colors"
-                  >
-                    <div>
-                      <span className="text-xs font-bold text-on-surface hover:text-primary">
-                        {r.dish}
-                      </span>
-                      <p className="text-[11px] font-medium text-outline">
-                        Lãi gộp: {formatVnd(r.selling_price - r.recipe_cost)}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className="inline-block rounded bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">
-                        Cost: {formatNumber(r.food_cost_percent)}%
-                      </span>
-                      <p className="mt-0.5 text-[10px] font-semibold text-outline">
-                        Chi tiết định lượng →
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Nhóm 3: Câu đố (Puzzles) */}
-            <div className="rounded-xl border border-sky-300 bg-sky-50/40 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600 text-white font-bold text-xs">
-                    🧩
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-bold text-sky-950">
-                      Câu đố (Puzzles) — KÍCH CẦU UP-SELL
-                    </h3>
-                    <p className="text-[11px] font-semibold text-sky-800">
-                      Lãi rất tốt nhưng ít khách gọi
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-full bg-sky-200/80 px-2.5 py-0.5 text-xs font-bold text-sky-900">
-                  {menuBuckets.puzzles.length} món
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-sky-900/90 leading-relaxed">
-                <strong>Giải pháp:</strong> Ghép vào Combo món chính hoặc khuyến khích nhân viên thu ngân/phục vụ tư vấn món khi khách gọi.
-              </p>
-              <div className="mt-3 divide-y divide-sky-200/60 rounded-lg border border-sky-200 bg-white">
-                {menuBuckets.puzzles.map((r) => (
-                  <div
-                    key={r.id}
-                    onClick={() => onOpenSimulator(r)}
-                    className="flex cursor-pointer items-center justify-between p-3 hover:bg-sky-50/80 transition-colors"
-                  >
-                    <div>
-                      <span className="text-xs font-bold text-on-surface">{r.dish}</span>
-                      <p className="text-[11px] font-medium text-outline">{r.category}</p>
-                    </div>
-                    <span className="rounded bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-700">
-                      Cost: {formatNumber(r.food_cost_percent)}%
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Nhóm 4: Chó mực (Dogs) */}
-            <div className="rounded-xl border border-rose-300 bg-rose-50/40 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-600 text-white font-bold text-xs">
-                    🐶
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-bold text-rose-950">
-                      Chó mực (Dogs) — LOẠI BỎ THỰC ĐƠN
-                    </h3>
-                    <p className="text-[11px] font-semibold text-rose-800">
-                      Lãi thấp &amp; Bán chậm
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-full bg-rose-200/80 px-2.5 py-0.5 text-xs font-bold text-rose-900">
-                  {menuBuckets.dogs.length} món
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-rose-900/90 leading-relaxed">
-                <strong>Giải pháp:</strong> Xóa khỏi thực đơn để không phải trữ nguyên liệu lẻ tẻ, tránh nguy cơ hết hạn và tồn đọng vốn.
-              </p>
-              <div className="mt-3 divide-y divide-rose-200/60 rounded-lg border border-rose-200 bg-white">
-                {menuBuckets.dogs.length === 0 ? (
-                  <p className="p-3 text-xs font-medium text-outline text-center">
-                    Tuyệt vời! Hiện không có món nào thuộc nhóm Dog.
-                  </p>
-                ) : (
-                  menuBuckets.dogs.map((r) => (
-                    <div
-                      key={r.id}
-                      onClick={() => onOpenSimulator(r)}
-                      className="flex cursor-pointer items-center justify-between p-3 hover:bg-rose-50/80 transition-colors"
+              <div className="mt-3 divide-y divide-red-100 rounded-[6px] border border-red-100 bg-surface-container-lowest">
+                {foodCostGroups.overTarget.length ? foodCostGroups.overTarget.map((recipe) => {
+                  const status = getFoodCostStatus(recipe);
+                  return (
+                    <button
+                      key={recipe.id}
+                      type="button"
+                      onClick={() => onOpenSimulator(recipe)}
+                      className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-red-50/70"
                     >
-                      <span className="text-xs font-bold text-on-surface">{r.dish}</span>
-                      <span className="rounded bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
-                        {formatNumber(r.food_cost_percent)}%
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-semibold text-on-surface">{recipe.dish}</span>
+                        <span className="block text-[11px] text-outline">Giá vốn {formatVnd(recipe.recipe_cost)} · Mục tiêu {formatNumber(recipe.target_food_cost_percent)}%</span>
                       </span>
-                    </div>
-                  ))
+                      <span className="shrink-0 text-right">
+                        <span className="block text-xs font-semibold text-red-700">{formatNumber(recipe.food_cost_percent)}%</span>
+                        <span className="block text-[10px] text-red-700">+{formatNumber(status.difference)} điểm %</span>
+                      </span>
+                    </button>
+                  );
+                }) : (
+                  <p className="p-3 text-center text-xs text-outline">Chưa có món nào vượt mục tiêu Food Cost.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-[6px] border border-emerald-200 bg-emerald-50/40 p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-emerald-950">Trong mục tiêu Food Cost</h3>
+                  <p className="text-[11px] font-medium text-emerald-800">Duy trì định lượng và theo dõi biến động giá nguyên liệu.</p>
+                </div>
+                <span className="rounded-[6px] bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                  {foodCostGroups.withinTarget.length} món
+                </span>
+              </div>
+              <div className="mt-3 divide-y divide-emerald-100 rounded-[6px] border border-emerald-100 bg-surface-container-lowest">
+                {foodCostGroups.withinTarget.length ? foodCostGroups.withinTarget.map((recipe) => {
+                  const status = getFoodCostStatus(recipe);
+                  return (
+                    <button
+                      key={recipe.id}
+                      type="button"
+                      onClick={() => onOpenSimulator(recipe)}
+                      className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-emerald-50/70"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-semibold text-on-surface">{recipe.dish}</span>
+                        <span className="block text-[11px] text-outline">Giá vốn {formatVnd(recipe.recipe_cost)} · Mục tiêu {formatNumber(recipe.target_food_cost_percent)}%</span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block text-xs font-semibold text-emerald-700">{formatNumber(recipe.food_cost_percent)}%</span>
+                        <span className="block text-[10px] text-emerald-700">-{formatNumber(status.difference)} điểm %</span>
+                      </span>
+                    </button>
+                  );
+                }) : (
+                  <p className="p-3 text-center text-xs text-outline">Chưa có món nào trong mục tiêu Food Cost.</p>
                 )}
               </div>
             </div>
           </div>
+          <p className="mt-4 rounded-[6px] bg-surface-container-low px-3 py-2 text-xs text-outline">
+            Phân tích hiệu quả thực đơn theo doanh số và lãi gộp chỉ được thực hiện khi có dữ liệu bán hàng từ POS.
+          </p>
         </div>
       </Panel>
 
       {/* Grid: Việc cần xử lý & Bảng giá vốn thu gọn */}
-      <div className="grid gap-5 xl:grid-cols-[1fr_1.25fr]">
+      <div className="grid gap-5 xl:grid-cols-2">
         <Panel>
           <PanelHeader icon={ClipboardList} title="Đề xuất hành động F&B ưu tiên" />
           <div className="divide-y divide-outline-variant">
@@ -1454,6 +1299,15 @@ function FoodCostDashboard({
                 onClick={() => onSectionChange("recipe-costing")}
               />
             ))}
+            {recommendations.length === 0 ? (
+              <div className="[&_.kf-empty-state]:min-h-0 [&_.kf-empty-state]:px-4 [&_.kf-empty-state]:py-5">
+                <EmptyState
+                  icon={CheckCircle2}
+                  title="Chưa có đề xuất mới"
+                  description="Đề xuất sẽ xuất hiện khi có dữ liệu cost cần xử lý."
+                />
+              </div>
+            ) : null}
           </div>
         </Panel>
 
@@ -1547,6 +1401,19 @@ function FoodCostDashboard({
                     </td>
                   </tr>
                 ))}
+                {variances.length === 0 ? (
+                  <tr>
+                    <td className="px-5 py-7 text-center" colSpan={6}>
+                      <div className="[&_.kf-empty-state]:min-h-0 [&_.kf-empty-state]:px-3 [&_.kf-empty-state]:py-1">
+                        <EmptyState
+                          icon={Scale}
+                          title="Chưa có dữ liệu đối soát"
+                          description="Cần có đơn hàng đã ghi nhận tiêu hao và kết quả kiểm kê kho trong cùng kỳ."
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                ) : null}
               </tbody>
             </table>
           </DataTableFrame>
@@ -1596,6 +1463,7 @@ function RecipeCostingScreen({
         </div>
         <RecipeCostTable
           recipes={visibleRecipes}
+          resetKey={query}
           onSelectRecipe={onOpenSimulator}
           onActivate={onActivate}
           onEdit={onEdit}
@@ -1609,6 +1477,7 @@ function RecipeCostingScreen({
 function RecipeCostTable({
   compact = false,
   recipes: rows,
+  resetKey,
   onSelectRecipe,
   onActivate,
   onEdit,
@@ -1616,13 +1485,26 @@ function RecipeCostTable({
 }: {
   compact?: boolean;
   recipes: RecipeDto[];
+  resetKey?: string;
   onSelectRecipe: (recipe: RecipeDto) => void;
   onActivate?: (recipe: RecipeDto) => void;
   onEdit?: (recipe: RecipeDto) => void;
   onDelete?: (recipe: RecipeDto) => void;
 }) {
+  const {
+    page,
+    totalPages,
+    pageItems,
+    setPage,
+  } = useClientPagination(rows);
+
+  useEffect(() => {
+    setPage(1);
+  }, [resetKey, setPage]);
+
   return (
-    <DataTableFrame className="mx-5 mb-5 mt-4">
+    <>
+    <DataTableFrame className="mx-3 mb-3 mt-3">
       <table className="w-full min-w-[980px] text-left">
         <thead className="border-b border-outline-variant text-[11px] font-bold uppercase tracking-wide text-outline">
           <tr>
@@ -1632,16 +1514,15 @@ function RecipeCostTable({
             <th className="px-5 py-4">Giá vốn (BOM)</th>
             <th className="px-5 py-4">Lãi gộp/đĩa</th>
             <th className="px-5 py-4">Food cost</th>
-            <th className="px-5 py-4">Phân loại Menu</th>
+            <th className="px-5 py-4">Tình trạng Food Cost</th>
             <th className="px-5 py-4 text-right">Thao tác</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-outline-variant text-[13px] font-semibold">
-          {rows.map((recipe) => {
+          {pageItems.map((recipe) => {
             const grossProfit = recipe.selling_price - recipe.recipe_cost;
-            const classification = classifyMenuItem(recipe);
-            const isHighCost =
-              recipe.food_cost_percent > (recipe.target_food_cost_percent || 32);
+            const foodCostStatus = getFoodCostStatus(recipe);
+            const isHighCost = foodCostStatus.tone === "danger";
 
             return (
               <tr key={recipe.id} className="hover:bg-surface-container-low/70 transition-colors">
@@ -1677,9 +1558,12 @@ function RecipeCostTable({
                   </p>
                 </td>
                 <td className="px-5 py-4">
-                  <StatusBadge tone={classification.badgeTone}>
-                    {classification.label}
+                  <StatusBadge tone={foodCostStatus.tone}>
+                    {foodCostStatus.label}
                   </StatusBadge>
+                  <p className={cn("mt-1 text-[10px]", isHighCost ? "text-red-700" : "text-emerald-700")}>
+                    {isHighCost ? "+" : "-"}{formatNumber(foodCostStatus.difference)} điểm %
+                  </p>
                 </td>
                 <td className="px-5 py-4 text-right">
                   <div className="flex items-center justify-end gap-1">
@@ -1738,6 +1622,8 @@ function RecipeCostTable({
         </tbody>
       </table>
     </DataTableFrame>
+    {!compact ? <Pagination page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
+    </>
   );
 }
 
@@ -1749,34 +1635,41 @@ function VarianceScreen({
 }: {
   variances: FoodCostVarianceDto[];
 }) {
+  const {
+    page,
+    totalPages,
+    pageItems: paginatedVariances,
+    setPage,
+  } = useClientPagination(variances);
   const totalVarianceCost = variances.reduce(
     (sum, v) => sum + (v.variance_cost || 0),
     0,
   );
   const criticalCount = variances.filter((v) => v.status === "critical").length;
+  const flaggedCount = variances.filter((v) => v.status !== "healthy").length;
 
   return (
     <>
       <section className="grid gap-4 sm:grid-cols-3">
         <MetricCard
-          icon={Scale}
+          trend={variances.length ? variances.map((variance) => variance.variance_cost) : [0]}
           label="Tổng tiền thất thoát AvT"
           value={formatVnd(totalVarianceCost)}
           helper={`${variances.length} nguyên liệu có chênh lệch`}
           tone="danger"
         />
         <MetricCard
-          icon={AlertTriangle}
+          trend={variances.length ? variances.map((variance) => variance.status === "critical" ? 1 : 0) : [0]}
           label="Mục nghiêm trọng (&gt;10%)"
           value={`${criticalCount} nguyên liệu`}
           helper="Cần rà soát quy trình cân portion"
           tone="warning"
         />
         <MetricCard
-          icon={Calculator}
-          label="Tác động lên Food Cost"
-          value="+1,8%"
-          helper="Chi phí ẩn chưa tính vào giá vốn"
+          trend={variances.length ? variances.map((variance) => variance.status === "healthy" ? 0 : variance.variance_percent) : [0]}
+          label="Nguyên liệu cần xử lý"
+          value={`${flaggedCount} nguyên liệu`}
+          helper="Có cảnh báo hoặc nghiêm trọng"
           tone="info"
         />
       </section>
@@ -1786,8 +1679,8 @@ function VarianceScreen({
           title="Bảng đối soát Actual vs Theory theo ngày/ca"
           icon={Scale}
         />
-        <div className="p-5 pb-0">
-          <div className="rounded-lg bg-amber-50/70 p-3.5 text-xs text-amber-950 flex items-start gap-2.5">
+        {variances.length > 0 ? <div className="p-5 pb-0">
+          <div className="rounded-[6px] bg-amber-50/70 p-3.5 text-xs text-amber-950 flex items-start gap-2.5">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
             <div>
               <p className="font-bold">Cách vận hành đối soát chuẩn F&B:</p>
@@ -1798,9 +1691,9 @@ function VarianceScreen({
               </p>
             </div>
           </div>
-        </div>
+        </div> : null}
 
-        <DataTableFrame className="mx-5 mb-5 mt-4">
+        <DataTableFrame className="mx-3 mb-3 mt-3">
           <table className="w-full min-w-[880px] text-left">
             <thead className="border-b border-outline-variant text-[11px] font-bold uppercase tracking-wide text-outline">
               <tr>
@@ -1814,7 +1707,7 @@ function VarianceScreen({
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant text-[13px] font-semibold">
-              {variances.map((row) => {
+              {paginatedVariances.map((row) => {
                 const isCritical = row.status === "critical";
                 const isWarning = row.status === "warning";
 
@@ -1827,8 +1720,8 @@ function VarianceScreen({
                     <td className="px-5 py-4">
                       {formatNumber(row.actual_usage)} {row.unit_symbol}
                     </td>
-                    <td className="px-5 py-4 font-bold text-red-600">
-                      +{formatNumber(row.variance_qty)} {row.unit_symbol}
+                    <td className={cn("px-5 py-4 font-bold", row.variance_qty > 0 ? "text-red-600" : "text-emerald-600")}>
+                      {row.variance_qty > 0 ? "+" : ""}{formatNumber(row.variance_qty)} {row.unit_symbol}
                     </td>
                     <td className="px-5 py-4">
                       <span
@@ -1841,10 +1734,10 @@ function VarianceScreen({
                               : "bg-emerald-100 text-emerald-700",
                         )}
                       >
-                        +{formatNumber(row.variance_percent)}%
+                        {row.variance_percent > 0 ? "+" : ""}{formatNumber(row.variance_percent)}%
                       </span>
                     </td>
-                    <td className="px-5 py-4 font-bold text-red-600">
+                    <td className={cn("px-5 py-4 font-bold", row.variance_qty > 0 ? "text-red-600" : "text-emerald-600")}>
                       {formatVnd(row.variance_cost)}
                     </td>
                     <td className="px-5 py-4 text-xs font-medium text-outline">
@@ -1857,9 +1750,25 @@ function VarianceScreen({
                   </tr>
                 );
               })}
+              {variances.length === 0 ? (
+                <tr>
+                  <td className="px-5 py-8 text-center" colSpan={7}>
+                    <div className="[&_.kf-empty-state]:min-h-0 [&_.kf-empty-state]:px-3 [&_.kf-empty-state]:py-1">
+                      <EmptyState
+                        icon={Scale}
+                        title="Chưa có dữ liệu đối soát"
+                        description="Bảng sẽ có dữ liệu khi POS ghi nhận tiêu hao theo công thức và kho hoàn tất kiểm kê cùng kỳ."
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </DataTableFrame>
+        {variances.length > 0 ? (
+          <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+        ) : null}
       </Panel>
     </>
   );
@@ -1873,39 +1782,64 @@ function WasteImpactScreen({
 }: {
   wasteRecords: WasteRecordDto[];
 }) {
-  const totalWaste = wasteRecords.reduce((sum, r) => sum + (r.total_cost || 0), 0);
-
+  const [search, setSearch] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const filteredWasteRecords = useMemo(() => {
+    const term = normalizeSearchText(search);
+    return wasteRecords.filter((record) => {
+      const date = vietnamDateKey(record.created_at);
+      const matchesSearch = !term || normalizeSearchText([
+        record.ingredient_name,
+        record.reason,
+        record.station || "",
+        record.note || "",
+        record.id,
+      ].join(" ")).includes(term);
+      return matchesSearch && (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
+    });
+  }, [wasteRecords, search, dateFrom, dateTo]);
+  const {
+    page,
+    totalPages,
+    pageItems: paginatedWasteRecords,
+    setPage,
+  } = useClientPagination(filteredWasteRecords);
   // Waste reasons summary
   const reasonSummary = useMemo(() => {
     const summary: Record<string, number> = {};
-    wasteRecords.forEach((r) => {
+    filteredWasteRecords.forEach((r) => {
       summary[r.reason] = (summary[r.reason] || 0) + (r.total_cost || 0);
     });
     return Object.entries(summary).sort((a, b) => b[1] - a[1]);
-  }, [wasteRecords]);
+  }, [filteredWasteRecords]);
+  const filteredTotalWaste = filteredWasteRecords.reduce(
+    (sum, record) => sum + (record.total_cost || 0),
+    0,
+  );
 
   return (
     <>
       <section className="grid gap-4 sm:grid-cols-3">
         <MetricCard
-          icon={Trash2}
+          trend={filteredWasteRecords.length ? filteredWasteRecords.map((record) => record.total_cost) : [0]}
           label="Tổng tiền hao hụt rác"
-          value={formatVnd(totalWaste)}
-          helper={`${wasteRecords.length} phiếu đã ghi nhận`}
+          value={formatVnd(filteredTotalWaste)}
+          helper={`${filteredWasteRecords.length} phiếu trong kết quả lọc`}
           tone="danger"
         />
         <MetricCard
-          icon={FileWarning}
+          trend={reasonSummary.length ? reasonSummary.map(([, value]) => value) : [0]}
           label="Nguyên nhân hao phí lớn nhất"
           value={reasonSummary[0]?.[0] || "Chưa có"}
           helper={formatVnd(reasonSummary[0]?.[1] || 0)}
           tone="warning"
         />
         <MetricCard
-          icon={TrendingDown}
-          label="Tác động lên doanh thu"
-          value="0,9%"
-          helper="Chi phí đổ thùng rác tuần này"
+          trend={filteredWasteRecords.length ? filteredWasteRecords.map((record) => record.quantity) : [0]}
+          label="Phiếu đã ghi nhận"
+          value={`${filteredWasteRecords.length} phiếu`}
+          helper="Trong kết quả lọc hiện tại"
           tone="info"
         />
       </section>
@@ -1915,8 +1849,57 @@ function WasteImpactScreen({
           title="Nhật ký hao hụt & Phiếu rác (Waste Log)"
           icon={FileWarning}
         />
-        <DataTableFrame className="mx-5 mb-5 mt-4">
-          <table className="w-full min-w-[820px] text-left">
+        <ListToolbar
+          value={search}
+          onChange={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+          placeholder="Tìm nguyên liệu, lý do, khu vực hoặc mã phiếu..."
+          actions={(
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs font-medium text-outline">
+                <span>Từ</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(event) => {
+                    setDateFrom(event.target.value);
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-[6px] border border-outline-variant bg-surface-container-lowest px-2 text-sm text-on-surface"
+                  aria-label="Ngày bắt đầu"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium text-outline">
+                <span>Đến</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(event) => {
+                    setDateTo(event.target.value);
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-[6px] border border-outline-variant bg-surface-container-lowest px-2 text-sm text-on-surface"
+                  aria-label="Ngày kết thúc"
+                />
+              </label>
+              {(dateFrom || dateTo) ? (
+                <ActionButton onClick={() => {
+                  setDateFrom("");
+                  setDateTo("");
+                  setPage(1);
+                }}>
+                  Xóa ngày lọc
+                </ActionButton>
+              ) : null}
+            </div>
+          )}
+        />
+        <DataTableFrame className="mx-3 mb-3 mt-3">
+          <table className="w-full min-w-[900px] text-left">
             <thead className="border-b border-outline-variant text-[11px] font-bold uppercase tracking-wide text-outline">
               <tr>
                 <th className="px-5 py-4">Mã phiếu / Nguyên liệu</th>
@@ -1925,20 +1908,21 @@ function WasteImpactScreen({
                 <th className="px-5 py-4">Số lượng</th>
                 <th className="px-5 py-4">Giá trị mất đi</th>
                 <th className="px-5 py-4">Ghi chú</th>
+                <th className="px-5 py-4">Thời gian</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant text-[13px] font-semibold">
-              {wasteRecords.map((record) => (
+              {paginatedWasteRecords.map((record) => (
                 <tr key={record.id} className="hover:bg-surface-container-low/70 transition-colors">
                   <td className="px-5 py-4">
                     <p className="font-bold text-on-surface">{record.ingredient_name}</p>
-                    <p className="text-xs font-semibold text-outline">{record.id}</p>
+                    <p className="text-xs font-semibold text-outline">Phiếu #{record.id.slice(0, 8)}</p>
                   </td>
                   <td className="px-5 py-4 text-on-surface-variant">
                     {record.station || "Bếp trung tâm"}
                   </td>
                   <td className="px-5 py-4">
-                    <span className="inline-block rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700">
+                    <span className="inline-block rounded-[6px] bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700">
                       {record.reason}
                     </span>
                   </td>
@@ -1951,21 +1935,29 @@ function WasteImpactScreen({
                   <td className="px-5 py-4 text-xs font-medium text-outline">
                     {record.note || "—"}
                   </td>
+                  <td className="px-5 py-4 whitespace-nowrap text-xs text-on-surface-variant">
+                    {formatVietnamDateTime(record.created_at)}
+                  </td>
                 </tr>
               ))}
-              {wasteRecords.length === 0 && (
+              {filteredWasteRecords.length === 0 && (
                 <tr>
                   <td
                     className="px-5 py-8 text-center text-sm font-semibold text-outline"
-                    colSpan={6}
+                    colSpan={7}
                   >
-                    Chưa có phiếu hao hụt nào được ghi nhận.
+                    {wasteRecords.length === 0
+                      ? "Chưa có phiếu hao hụt nào. Tạo phiếu hao hụt từ chức năng quản lý kho để theo dõi tại đây."
+                      : "Không tìm thấy phiếu phù hợp với bộ lọc hiện tại."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </DataTableFrame>
+        {filteredWasteRecords.length > 0 ? (
+          <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+        ) : null}
       </Panel>
     </>
   );
@@ -1987,16 +1979,24 @@ function AlertsScreen({
   recommendations: FoodCostRecommendationDto[];
   onSectionChange: (section: SectionId) => void;
 }) {
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = normalizeSearchText(query);
   const visibleAlerts = alerts.filter((alert) =>
-    [alert.title, alert.description, alert.action]
-      .join(" ")
-      .toLowerCase()
+    normalizeSearchText([alert.title, alert.description, alert.action].join(" "))
       .includes(normalizedQuery),
   );
+  const {
+    page,
+    totalPages,
+    pageItems: paginatedAlerts,
+    setPage,
+  } = useClientPagination(visibleAlerts);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, setPage]);
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
+    <div className="space-y-5">
       <Panel>
         <PanelHeader title="Cảnh báo chi phí theo thời gian thực" icon={Bell} />
         <div className="border-b border-outline-variant">
@@ -2007,7 +2007,7 @@ function AlertsScreen({
           />
         </div>
         <div className="divide-y divide-outline-variant">
-          {visibleAlerts.map((alert) => (
+          {paginatedAlerts.map((alert) => (
             <div className="px-5 py-4" key={alert.id}>
               <AlertCard
                 alert={alert}
@@ -2016,26 +2016,37 @@ function AlertsScreen({
             </div>
           ))}
           {visibleAlerts.length === 0 && (
-            <p className="px-5 py-8 text-center text-sm font-semibold text-outline">
-              Không có cảnh báo nào khớp từ khóa tìm kiếm.
-            </p>
+            <div className="px-5 py-7">
+              <EmptyState
+                icon={visibleAlerts.length === 0 && alerts.length === 0 ? CheckCircle2 : Search}
+                title={alerts.length === 0 ? "Hiện chưa có cảnh báo cost" : "Không tìm thấy cảnh báo phù hợp"}
+                description={alerts.length === 0
+                  ? "Cảnh báo sẽ xuất hiện khi hệ thống có dữ liệu cost cần kiểm tra."
+                  : "Thử từ khóa khác hoặc xóa nội dung tìm kiếm."}
+              />
+            </div>
           )}
         </div>
+        {visibleAlerts.length > 0 ? (
+          <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+        ) : null}
       </Panel>
 
-      <Panel>
-        <PanelHeader title="Khuyến nghị tối ưu 10-20% chi phí" icon={Lightbulb} />
-        <div className="grid gap-3 p-5">
-          {recommendations.map((rec) => (
-            <RecommendationCard
-              key={rec.id}
-              title={rec.title}
-              body={rec.body}
-              saving={rec.saving}
-            />
-          ))}
-        </div>
-      </Panel>
+      {recommendations.length > 0 ? (
+        <Panel>
+          <PanelHeader title="Khuyến nghị tối ưu chi phí" icon={Lightbulb} />
+          <div className="grid gap-3 p-4 sm:grid-cols-2">
+            {recommendations.map((rec) => (
+              <RecommendationCard
+                key={rec.id}
+                title={rec.title}
+                body={rec.body}
+                saving={rec.saving}
+              />
+            ))}
+          </div>
+        </Panel>
+      ) : null}
     </div>
   );
 }
@@ -2335,7 +2346,7 @@ function AlertCard({
   onAction: () => void;
 }) {
   return (
-    <article className="flex gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-4">
+    <article className="flex gap-3 rounded-[6px] border border-outline-variant bg-surface-container-lowest p-4">
       <span
         className={cn(
           "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
@@ -2349,13 +2360,19 @@ function AlertCard({
         <AlertTriangle className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-bold text-on-surface">{alert.title}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-bold text-on-surface">{alert.title}</h3>
+          <StatusBadge tone={alert.severity === "critical" ? "danger" : alert.severity === "warning" ? "warning" : "primary"}>
+            {alert.severity === "critical" ? "Nghiêm trọng" : alert.severity === "warning" ? "Cần chú ý" : "Thông tin"}
+          </StatusBadge>
+        </div>
         <p className="mt-1 text-xs font-semibold leading-5 text-outline">
           {alert.description}
         </p>
         <p className="mt-2 text-xs font-bold text-red-600">
           Tác động thất thoát: {formatVnd(alert.cost_impact)}
         </p>
+        <p className="mt-1 text-[11px] text-outline">{formatVietnamDateTime(alert.created_at)}</p>
       </div>
       <ActionButton className="shrink-0 self-center" onClick={onAction}>
         {alert.action || "Xử lý ngay"}
@@ -2374,7 +2391,7 @@ function RecommendationCard({
   saving: number;
 }) {
   return (
-    <article className="rounded-lg border border-outline-variant p-4 bg-surface-container-lowest">
+    <article className="rounded-[6px] border border-outline-variant p-4 bg-surface-container-lowest">
       <h3 className="text-sm font-bold text-on-surface">{title}</h3>
       <p className="mt-1 text-xs font-semibold leading-5 text-outline">
         {body}
@@ -2386,39 +2403,123 @@ function RecommendationCard({
   );
 }
 
+type MetricTone = "good" | "warning" | "danger" | "info";
+
+const metricToneStyles: Record<MetricTone, { fill: string; line: string }> = {
+  good: { fill: "rgba(16, 185, 129, 0.16)", line: "#10b981" },
+  warning: { fill: "rgba(245, 158, 11, 0.16)", line: "#f59e0b" },
+  danger: { fill: "rgba(239, 68, 68, 0.14)", line: "#ef4444" },
+  info: { fill: "rgba(88, 101, 232, 0.16)", line: "#5865e8" },
+};
+
+function MetricSparkline({
+  label,
+  tone,
+  values,
+}: {
+  label: string;
+  tone: MetricTone;
+  values: number[];
+}) {
+  const width = 100;
+  const height = 40;
+  const padding = 3;
+  const safeValues = values.length >= 2 ? values : [...values, ...values];
+  const minValue = Math.min(...safeValues);
+  const maxValue = Math.max(...safeValues);
+  const range = maxValue - minValue || 1;
+  const step = (width - padding * 2) / Math.max(safeValues.length - 1, 1);
+  const points = safeValues.map((value, index) => ({
+    x: padding + index * step,
+    y: maxValue === minValue
+      ? Math.round(height * 0.54)
+      : height - padding - ((value - minValue) / range) * (height - padding * 2),
+  }));
+  const linePath = points.reduce((path, point, index) => {
+    if (index === 0) return `M ${point.x} ${point.y}`;
+    const previous = points[index - 1];
+    const controlX = previous.x + (point.x - previous.x) / 2;
+    return `${path} C ${controlX} ${previous.y}, ${controlX} ${point.y}, ${point.x} ${point.y}`;
+  }, "");
+  const areaPath = `${linePath} L ${width - padding} ${height - padding} L ${padding} ${height - padding} Z`;
+  const toneStyle = metricToneStyles[tone];
+
+  return (
+    <svg
+      aria-label={label}
+      className="h-[40px] w-[100px] shrink-0 overflow-visible"
+      role="img"
+      viewBox={`0 0 ${width} ${height}`}
+    >
+      <path d={areaPath} fill={toneStyle.fill} />
+      <path
+        d={linePath}
+        fill="none"
+        stroke={toneStyle.line}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2.2"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
 function MetricCard({
   icon: Icon,
   label,
   tone = "good",
   value,
   helper,
+  trend,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   label: string;
-  tone?: "good" | "warning" | "danger" | "info";
+  tone?: MetricTone;
   value: string;
   helper: string;
+  trend?: number[];
 }) {
+  const hasRightContent = Boolean(trend || Icon);
+  const toneStyle = metricToneStyles[tone];
+
   return (
-    <article className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-(--shadow-level-1)">
-      <div
-        className={cn(
-          "flex h-10 w-10 items-center justify-center rounded-lg",
-          tone === "good" && "bg-emerald-50 text-emerald-600",
-          tone === "warning" && "bg-amber-50 text-amber-600",
-          tone === "danger" && "bg-error-container text-error",
-          tone === "info" && "bg-primary-fixed text-primary",
-        )}
-      >
-        <Icon className="h-5 w-5" />
+    <div className="flex min-h-[132px] flex-col justify-between rounded-[6px] border border-surface-variant bg-surface-container-lowest p-4 shadow-(--shadow-level-1)">
+      <div className={cn(
+        "items-center gap-2",
+        hasRightContent ? "grid grid-cols-[minmax(0,1fr)_104px]" : "block",
+      )}>
+        <div className="min-w-0 pr-1">
+          <p className="truncate text-sm font-semibold text-on-surface" title={label}>{label}</p>
+          <h3 className="mt-2 truncate text-base font-bold text-on-surface" title={value}>{value}</h3>
+        </div>
+        {trend ? (
+          <div className="flex w-[104px] shrink-0 items-center justify-center">
+            <MetricSparkline label={`${label} xu hướng`} tone={tone} values={trend} />
+          </div>
+        ) : Icon ? (
+          <div className="flex w-[104px] shrink-0 items-center justify-end">
+            <div className={cn(
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px]",
+              tone === "good" && "bg-emerald-50 text-emerald-600",
+              tone === "warning" && "bg-amber-50 text-amber-600",
+              tone === "danger" && "bg-error-container text-error",
+              tone === "info" && "bg-primary-fixed text-primary",
+            )}>
+              <Icon className="h-5 w-5" />
+            </div>
+          </div>
+        ) : null}
       </div>
-      <p className="mt-4 text-xs font-bold text-outline">{label}</p>
-      <p className="mt-2 text-xl font-bold leading-none text-on-surface">
-        {value}
-      </p>
-      <span className="mt-3 inline-flex rounded-full bg-surface-container-low px-2.5 py-1 text-[11px] font-bold text-on-surface-variant">
-        {helper}
-      </span>
-    </article>
+      <div className="mt-3 flex items-center gap-1.5 text-xs text-outline">
+        <span className={cn(
+          "font-semibold",
+          tone === "danger" ? "text-rose-600" : tone === "warning" ? "text-amber-600" : "text-emerald-600",
+        )}>
+          {tone === "danger" ? "↘" : tone === "warning" ? "!" : "↗ +100%"}
+        </span>
+        <span className="truncate text-outline">{helper}</span>
+      </div>
+    </div>
   );
 }

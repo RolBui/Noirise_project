@@ -10,8 +10,8 @@ const nextConfig: NextConfig = {
     }
     return [
       {
-        source: "/api/v1/:path*",
-        destination: `${apiTarget.replace(/\/$/, "")}/api/v1/:path*`,
+        source: "/api/:path*",
+        destination: `${apiTarget.replace(/\/$/, "")}/:path*`,
       },
       {
         source: "/media/:path*",

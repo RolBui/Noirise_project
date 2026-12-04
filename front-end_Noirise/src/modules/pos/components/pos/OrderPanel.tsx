@@ -1,5 +1,5 @@
 import React from "react";
-import { ChevronRight, Printer, ShoppingBag, Send, CreditCard, Tag } from "lucide-react";
+import { ChevronRight, Printer, ShoppingBag, Send, CreditCard } from "lucide-react";
 import { type CartLineItem, OrderItem } from "./OrderItem";
 
 interface OrderPanelProps {
@@ -8,6 +8,7 @@ interface OrderPanelProps {
   taxRate?: number;
   discountAmt?: number;
   discountCode?: string;
+  giftSummary?: string;
   onClearOrder: () => void;
   onClose?: () => void;
   onIncrementItem: (productId: string) => void;
@@ -25,7 +26,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   orderType = "Mang về",
   taxRate = 0.1,
   discountAmt = 0,
-  discountCode,
+  giftSummary,
   onClearOrder,
   onClose,
   onIncrementItem,
@@ -105,11 +106,15 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 
         {discountAmt > 0 && (
           <div className="pos-summary-line" style={{ color: "#059669" }}>
-            <span style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-              <Tag size={13} />
-              Giảm giá ({discountCode || "Ưu đãi"})
-            </span>
+            <span>Giảm giá</span>
             <strong>-{formatMoney(discountAmt)}</strong>
+          </div>
+        )}
+
+        {giftSummary && (
+          <div className="pos-summary-line" style={{ color: "#059669" }}>
+            <span>Tặng kèm</span>
+            <strong>{giftSummary}</strong>
           </div>
         )}
 

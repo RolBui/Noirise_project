@@ -8,7 +8,6 @@ import {
   ListToolbar,
   Modal,
   PageShell,
-  Pagination,
   Panel,
   PanelHeader,
   SelectInput,
@@ -18,6 +17,10 @@ import {
 } from "@kitchenflow/ui";
 import { toast } from "react-toastify";
 import { useAuth } from "../lib/auth";
+import { useClientPagination } from "../lib/pagination";
+import { Pagination } from "@/src/components/ui/app-pagination";
+import { PaginatedTableFrame } from "@/src/components/PaginatedTableFrame";
+import { TableRowActions } from "@/src/components/TableRowActions";
 import {
   Armchair,
   Check,
@@ -129,6 +132,16 @@ export function DiningTablesPage() {
         .includes(normalized),
     );
   }, [query, tables]);
+  const {
+    page: tablePage,
+    totalPages: tableTotalPages,
+    pageItems: paginatedTables,
+    setPage: setTablePage,
+  } = useClientPagination(filteredTables);
+
+  useEffect(() => {
+    setTablePage(1);
+  }, [query, setTablePage]);
 
   const openNewTable = () => {
     setEditingTableId(null);
@@ -239,12 +252,12 @@ export function DiningTablesPage() {
           placeholder="Tìm bàn, mã hoặc khu vực..."
           actions={<ActionButton onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />Tải lại</ActionButton>}
         />
-        <div className="px-5 pb-5">
+        <div className="px-3 pb-5">
           <DataTableFrame>
             <table className="min-w-[850px]">
               <thead><tr>{["Bàn", "Mã", "Khu vực", "Sức chứa", "Trạng thái", "Hiển thị POS", "Thao tác"].map((header) => <th key={header}>{header}</th>)}</tr></thead>
               <tbody>
-                {filteredTables.map((table) => <tr key={table.id}>
+                {paginatedTables.map((table) => <tr key={table.id}>
                   <td className="font-extrabold"><span className="inline-flex items-center gap-2"><Armchair className="h-4 w-4 text-primary" />{table.name}</span></td>
                   <td className="font-semibold text-on-surface-variant">{table.code}</td>
                   <td>{table.area_name}</td>
@@ -258,13 +271,12 @@ export function DiningTablesPage() {
             </table>
           </DataTableFrame>
         </div>
-        <Pagination page={1} totalPages={1} />
+        <Pagination page={tablePage} totalPages={tableTotalPages} onPageChange={setTablePage} />
       </Panel>
 
       <Modal
         open={panel === "area"}
         title={editingAreaId ? "Chỉnh sửa khu vực" : "Thêm khu vực"}
-        description="Khu vực dùng để nhóm bàn trên POS và theo dõi vận hành."
         onClose={() => setPanel(null)}
         onSubmit={submitArea}
         closeDisabled={saving}
@@ -279,7 +291,6 @@ export function DiningTablesPage() {
       <Modal
         open={panel === "table"}
         title={editingTableId ? "Chỉnh sửa bàn" : "Thêm bàn"}
-        description="Thông tin bàn được đồng bộ sang màn hình POS."
         onClose={() => setPanel(null)}
         onSubmit={submitTable}
         closeDisabled={saving}
@@ -309,6 +320,10 @@ interface MenuFormState {
   active: boolean;
 }
 
+type MenuFormErrors = Partial<
+  Record<"name" | "category_id" | "selling_price" | "prep_time_minutes", string>
+>;
+
 const emptyMenuForm: MenuFormState = { name: "", category_id: "", selling_price: "", image_url: "", station_id: "", prep_time_minutes: "15", active: true };
 
 function formatVnd(value: number) {
@@ -328,11 +343,13 @@ export function MenuCatalogPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<MenuFormState>(emptyMenuForm);
+  const [formErrors, setFormErrors] = useState<MenuFormErrors>({});
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [deletingItem, setDeletingItem] = useState<MenuItemDto | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [showMenuSettings, setShowMenuSettings] = useState(false);
+  const [returnToMenuForm, setReturnToMenuForm] = useState(false);
   const [menuSettingsTab, setMenuSettingsTab] = useState<"categories" | "stations">("categories");
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [categoryForm, setCategoryForm] = useState({ name: "" });
@@ -360,6 +377,28 @@ export function MenuCatalogPage() {
     const normalized = query.trim().toLocaleLowerCase("vi-VN");
     return normalized ? items.filter((item) => `${item.name} ${item.category} ${item.station_name || ""}`.toLocaleLowerCase("vi-VN").includes(normalized)) : items;
   }, [items, query]);
+  const {
+    page: menuPage,
+    totalPages: menuTotalPages,
+    pageItems: paginatedMenuItems,
+    setPage: setMenuPage,
+  } = useClientPagination(filtered);
+  const {
+    page: categoryPage,
+    totalPages: categoryTotalPages,
+    pageItems: paginatedCategories,
+    setPage: setCategoryPage,
+  } = useClientPagination(categories, 5);
+  const {
+    page: stationPage,
+    totalPages: stationTotalPages,
+    pageItems: paginatedStations,
+    setPage: setStationPage,
+  } = useClientPagination(stations, 5);
+
+  useEffect(() => {
+    setMenuPage(1);
+  }, [query, setMenuPage]);
 
   const selectedCategory = categories.find((category) => category.id === form.category_id);
   const availableCategories = categories.filter(
@@ -368,12 +407,14 @@ export function MenuCatalogPage() {
   const availableStations = stations.filter(
     (station) => station.active || station.id === form.station_id,
   );
+  const hasActiveCategories = categories.some((category) => category.active);
 
   const openNew = () => {
     if (imagePreview?.startsWith("blob:")) URL.revokeObjectURL(imagePreview);
     setEditingId(null);
     setImageFile(null);
     setImagePreview(null);
+    setFormErrors({});
     const firstCategory = categories.find((category) => category.active);
     setForm({ ...emptyMenuForm, category_id: firstCategory?.id || "", station_id: stations.find((station) => station.active)?.id || "" });
     setShowForm(true);
@@ -383,6 +424,7 @@ export function MenuCatalogPage() {
     setEditingId(item.id);
     setImageFile(null);
     setImagePreview(resolveMediaUrl(item.image_url));
+    setFormErrors({});
     setForm({ name: item.name, category_id: item.category_id || "", selling_price: String(item.selling_price), image_url: item.image_url || "", station_id: item.station_id || "", prep_time_minutes: String(item.prep_time_minutes), active: item.active });
     setShowForm(true);
   };
@@ -405,12 +447,60 @@ export function MenuCatalogPage() {
     setShowForm(false);
     setImageFile(null);
     setImagePreview(null);
+    setFormErrors({});
+  };
+
+  const openMenuSettingsFromForm = (tab: "categories" | "stations") => {
+    setMenuSettingsTab(tab);
+    setReturnToMenuForm(true);
+    setShowForm(false);
+    setShowMenuSettings(true);
+  };
+
+  const closeMenuSettings = () => {
+    const shouldReturn = returnToMenuForm;
+    setShowMenuSettings(false);
+    setReturnToMenuForm(false);
+    resetCategoryForm();
+    resetStationForm();
+    if (shouldReturn) setShowForm(true);
+  };
+
+  const updateMenuForm = <Key extends keyof MenuFormState>(
+    key: Key,
+    value: MenuFormState[Key],
+  ) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    if (key in formErrors) {
+      setFormErrors((current) => ({ ...current, [key]: undefined }));
+    }
+  };
+
+  const validateMenuForm = (): MenuFormErrors => {
+    const errors: MenuFormErrors = {};
+    const sellingPrice = Number(form.selling_price);
+    const prepMinutes = Number(form.prep_time_minutes);
+
+    if (!form.name.trim()) errors.name = "Vui lòng nhập tên món.";
+    if (!form.category_id) errors.category_id = "Vui lòng chọn danh mục món.";
+    else if (!selectedCategory?.active) {
+      errors.category_id = "Danh mục được chọn đang ngừng sử dụng.";
+    }
+    if (!form.selling_price.trim() || !Number.isFinite(sellingPrice) || sellingPrice <= 0) {
+      errors.selling_price = "Vui lòng nhập giá bán lớn hơn 0.";
+    }
+    if (!form.prep_time_minutes.trim() || !Number.isFinite(prepMinutes) || prepMinutes < 1 || prepMinutes > 240) {
+      errors.prep_time_minutes = "Nhập thời gian chuẩn bị từ 1 đến 240 phút.";
+    }
+    return errors;
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (form.active && !selectedCategory?.active) {
-      toast.error("Để mở bán, hãy chọn danh mục món đang hoạt động.");
+    const errors = validateMenuForm();
+    setFormErrors(errors);
+    if (Object.keys(errors).length) {
+      toast.error("Vui lòng kiểm tra các trường được đánh dấu.");
       return;
     }
     setSaving(true);
@@ -558,7 +648,7 @@ export function MenuCatalogPage() {
             placeholder="Tìm món, danh mục hoặc trạm bếp..."
             actions={
               canManageMenu ? (
-                <ActionButton onClick={() => setShowMenuSettings(true)}>
+                <ActionButton onClick={() => { setReturnToMenuForm(false); setShowMenuSettings(true); }}>
                   <Settings2 className="h-4 w-4" />
                   Thiết lập
                 </ActionButton>
@@ -566,112 +656,160 @@ export function MenuCatalogPage() {
             }
           />
         </div>
-        <div className="p-5">
-          <DataTableFrame>
-            <table className="min-w-[900px]">
-              <thead><tr>{["Ảnh", "Món", "Danh mục", "Giá bán", "Trạm bếp", "TG chuẩn bị", "Trạng thái", "Thao tác"].map((header) => <th key={header}>{header}</th>)}</tr></thead>
-              <tbody>{filtered.map((item) => <tr key={item.id}>
-                <td>
-                  {resolveMediaUrl(item.image_url) ? <img className="h-12 w-16 rounded-md object-cover" src={resolveMediaUrl(item.image_url) || ""} alt={item.name} /> : <span className="flex h-12 w-16 items-center justify-center rounded-md bg-surface-container-low text-outline"><ImageOff className="h-5 w-5" /></span>}
-                </td>
-                <td><span className="inline-flex items-center gap-2 font-extrabold"><UtensilsCrossed className="h-4 w-4 text-primary" />{item.name}</span></td>
-                <td className="font-semibold text-on-surface-variant">{item.category}</td>
-                <td className="font-extrabold">{formatVnd(item.selling_price)}</td>
-                <td><span className="inline-flex items-center gap-2"><ChefHat className="h-4 w-4 text-outline" />{item.station_name || "Tự phân tuyến"}</span></td>
-                <td>{item.prep_time_minutes} phút</td>
-                <td><StatusPill active={item.active} label={item.active ? "Đang bán" : "Ngừng bán"} /></td>
-                <td>
-                  <div className="flex items-center gap-1">
-                    {canManageMenu ? <button onClick={() => openEdit(item)} type="button" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 font-bold text-primary hover:bg-primary-fixed"><Pencil className="h-4 w-4" />Sửa</button> : null}
-                    {canManageMenu ? <button onClick={() => setDeletingItem(item)} type="button" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 font-bold text-error hover:bg-error-container" title="Xóa món"><Trash2 className="h-4 w-4" />Xóa</button> : null}
-                  </div>
-                </td>
-              </tr>)}{!loading && !filtered.length && <tr><td colSpan={8} className="py-12 text-center font-semibold text-outline">Chưa có món phù hợp.</td></tr>}</tbody>
-            </table>
-          </DataTableFrame>
-        </div>
-        <Pagination page={1} totalPages={1} />
+        <PaginatedTableFrame
+          page={menuPage}
+          totalPages={menuTotalPages}
+          onPageChange={setMenuPage}
+        >
+          <table className="min-w-[900px]">
+            <thead><tr>{["Ảnh", "Món", "Danh mục", "Giá bán", "Trạm bếp", "TG chuẩn bị", "Trạng thái", "Thao tác"].map((header) => <th key={header}>{header}</th>)}</tr></thead>
+            <tbody>{paginatedMenuItems.map((item) => <tr key={item.id}>
+              <td>
+                {resolveMediaUrl(item.image_url) ? <img className="h-12 w-16 rounded-md object-cover" src={resolveMediaUrl(item.image_url) || ""} alt={item.name} /> : <span className="flex h-12 w-16 items-center justify-center rounded-md bg-surface-container-low text-outline"><ImageOff className="h-5 w-5" /></span>}
+              </td>
+              <td><span className="inline-flex items-center gap-2 font-extrabold"><UtensilsCrossed className="h-4 w-4 text-primary" />{item.name}</span></td>
+              <td className="font-semibold text-on-surface-variant">{item.category}</td>
+              <td className="font-extrabold">{formatVnd(item.selling_price)}</td>
+              <td><span className="inline-flex items-center gap-2"><ChefHat className="h-4 w-4 text-outline" />{item.station_name || "Tự phân tuyến"}</span></td>
+              <td>{item.prep_time_minutes} phút</td>
+              <td><StatusPill active={item.active} label={item.active ? "Đang bán" : "Ngừng bán"} /></td>
+              <td>
+                {canManageMenu ? (
+                  <TableRowActions
+                    onEdit={() => openEdit(item)}
+                    onDelete={() => setDeletingItem(item)}
+                    deleteTitle="Xóa món"
+                  />
+                ) : null}
+              </td>
+            </tr>)}{!loading && !filtered.length && <tr><td colSpan={8} className="py-12 text-center font-semibold text-outline">Chưa có món phù hợp.</td></tr>}</tbody>
+          </table>
+        </PaginatedTableFrame>
       </Panel>
 
       <Modal
         open={showForm}
         title={editingId ? "Chỉnh sửa món" : "Thêm món"}
-        description="Thông tin món được dùng chung cho POS và màn hình bếp."
         onClose={closeForm}
         onSubmit={submit}
         closeDisabled={saving}
         size="lg"
-        footer={<><ActionButton onClick={closeForm}>Hủy</ActionButton><ActionButton variant="primary" type="submit" disabled={saving}><Check className="h-4 w-4" />Lưu món</ActionButton></>}
+        className="menu-item-form-modal"
+        footer={<ActionButton variant="primary" type="submit" disabled={saving}><Check className="h-4 w-4" />Lưu món</ActionButton>}
       >
-        <FormGrid columns={3}>
-          <Field label="Tên món" className="sm:col-span-2"><TextInput value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
-          <Field label="Danh mục món"><SelectInput value={form.category_id} onChange={(event) => setForm({ ...form, category_id: event.target.value })} required><option value="">Chọn danh mục</option>{availableCategories.map((category) => <option key={category.id} value={category.id}>{category.name}{category.active ? "" : " (Ngừng dùng)"}</option>)}</SelectInput></Field>
-          <Field label="Giá bán"><TextInput type="number" min="0" value={form.selling_price} onChange={(event) => setForm({ ...form, selling_price: event.target.value })} required /></Field>
-          <Field label="Trạm bếp"><SelectInput value={form.station_id} onChange={(event) => setForm({ ...form, station_id: event.target.value })}><option value="">Bếp tự phân tuyến</option>{availableStations.map((station) => <option key={station.id} value={station.id}>{station.name}{station.active ? "" : " (Ngừng dùng)"}</option>)}</SelectInput></Field>
-          <Field label="Thời gian chuẩn bị"><TextInput type="number" min="1" max="240" value={form.prep_time_minutes} onChange={(event) => setForm({ ...form, prep_time_minutes: event.target.value })} required /></Field>
-          <Field label="Trạng thái bán"><Switch checked={form.active} onCheckedChange={(active) => setForm({ ...form, active })} label="Trạng thái bán của món" /></Field>
-          <Field as="div" label="Ảnh món" hint="JPEG, PNG hoặc WebP; tối đa 5 MB." className="sm:col-span-3">
-            <ImageUpload previewUrl={imagePreview} fileName={imageFile?.name || null} onSelect={selectImage} onRemove={removeImage} />
-          </Field>
-        </FormGrid>
+        <div className="grid gap-5 md:grid-cols-[180px_minmax(0,1fr)]">
+          <div>
+            <Field as="div" label="Ảnh món">
+              <ImageUpload previewUrl={imagePreview} onSelect={selectImage} onRemove={removeImage} />
+            </Field>
+            <Field as="div" label="Trạng thái bán" className="mt-5">
+              <Switch checked={form.active} onCheckedChange={(active) => updateMenuForm("active", active)} label="Trạng thái bán của món" />
+            </Field>
+          </div>
+
+          <FormGrid columns={2}>
+            <Field label="Tên món" className="sm:col-span-2">
+              <TextInput value={form.name} onChange={(event) => updateMenuForm("name", event.target.value)} aria-invalid={Boolean(formErrors.name)} />
+              {formErrors.name ? <p className="mt-1 text-xs font-medium text-error" role="alert">{formErrors.name}</p> : null}
+            </Field>
+            <Field label="Danh mục món">
+              <SelectInput
+                value={form.category_id}
+                onChange={(event) => updateMenuForm("category_id", event.target.value)}
+                aria-invalid={Boolean(formErrors.category_id)}
+                menuAction={{ label: "Thiết lập danh mục", onClick: () => openMenuSettingsFromForm("categories") }}
+              >
+                <option value="" hidden>Chọn danh mục</option>
+                {availableCategories.map((category) => <option key={category.id} value={category.id}>{category.name}{category.active ? "" : " (Ngừng dùng)"}</option>)}
+              </SelectInput>
+              {!hasActiveCategories && formErrors.category_id ? <p className="mt-1 text-xs font-medium text-error" role="alert">Chưa có danh mục đang dùng. Tạo tại Thiết lập &gt; Danh mục món trước khi lưu.</p> : null}
+              {hasActiveCategories && formErrors.category_id ? <p className="mt-1 text-xs font-medium text-error" role="alert">{formErrors.category_id}</p> : null}
+            </Field>
+            <Field label="Giá bán">
+              <TextInput type="number" value={form.selling_price} onChange={(event) => updateMenuForm("selling_price", event.target.value)} aria-invalid={Boolean(formErrors.selling_price)} />
+              {formErrors.selling_price ? <p className="mt-1 text-xs font-medium text-error" role="alert">{formErrors.selling_price}</p> : null}
+            </Field>
+            <Field label="Trạm bếp">
+              <SelectInput
+                value={form.station_id}
+                onChange={(event) => updateMenuForm("station_id", event.target.value)}
+                menuAction={{ label: "Thiết lập trạm bếp", onClick: () => openMenuSettingsFromForm("stations") }}
+              >
+                <option value="" hidden>Bếp tự phân tuyến</option>
+                {availableStations.map((station) => <option key={station.id} value={station.id}>{station.name}{station.active ? "" : " (Ngừng dùng)"}</option>)}
+              </SelectInput>
+            </Field>
+            <Field label="Thời gian chuẩn bị">
+              <TextInput type="number" value={form.prep_time_minutes} onChange={(event) => updateMenuForm("prep_time_minutes", event.target.value)} aria-invalid={Boolean(formErrors.prep_time_minutes)} />
+              {formErrors.prep_time_minutes ? <p className="mt-1 text-xs font-medium text-error" role="alert">{formErrors.prep_time_minutes}</p> : null}
+            </Field>
+          </FormGrid>
+        </div>
       </Modal>
 
       <Modal
         open={showMenuSettings}
         title="Thiết lập thực đơn"
-        description="Quản lý danh mục món và trạm bếp tùy chọn của chi nhánh."
-        onClose={() => { setShowMenuSettings(false); resetCategoryForm(); resetStationForm(); }}
-        size="lg"
-        footer={<ActionButton onClick={() => { setShowMenuSettings(false); resetCategoryForm(); resetStationForm(); }}>Đóng</ActionButton>}
+        onClose={closeMenuSettings}
+        size="md"
       >
-        <div className="mb-5 flex gap-2 border-b border-outline-variant pb-3" role="tablist" aria-label="Thiết lập thực đơn">
+        <div className="mb-4 flex gap-2" role="tablist" aria-label="Thiết lập thực đơn">
           <ActionButton variant={menuSettingsTab === "categories" ? "primary" : "secondary"} onClick={() => setMenuSettingsTab("categories")} role="tab" aria-selected={menuSettingsTab === "categories"}>Danh mục món</ActionButton>
           <ActionButton variant={menuSettingsTab === "stations" ? "primary" : "secondary"} onClick={() => setMenuSettingsTab("stations")} role="tab" aria-selected={menuSettingsTab === "stations"}>Trạm bếp</ActionButton>
         </div>
         {menuSettingsTab === "categories" ? <>
-          <form className="mb-5 grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={submitCategory}>
+          <form className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={submitCategory}>
             <Field label="Tên danh mục"><TextInput value={categoryForm.name} onChange={(event) => setCategoryForm({ ...categoryForm, name: event.target.value })} required /></Field>
             <div className="flex items-end gap-2"><ActionButton variant="primary" type="submit" disabled={savingCategory}>{editingCategoryId ? "Lưu" : "Thêm"}</ActionButton>{editingCategoryId ? <ActionButton onClick={resetCategoryForm}>Hủy</ActionButton> : null}</div>
           </form>
-          <DataTableFrame>
-            <table className="min-w-[680px]">
+          <PaginatedTableFrame
+            wrapperClassName="p-0"
+            page={categoryPage}
+            totalPages={categoryTotalPages}
+            onPageChange={setCategoryPage}
+          >
+            <table className="w-full min-w-[520px]">
               <thead><tr>{["Danh mục", "Số món", "Trạng thái", "Thao tác"].map((header) => <th key={header}>{header}</th>)}</tr></thead>
               <tbody>
-                {categories.map((category) => <tr key={category.id}>
+                {paginatedCategories.map((category) => <tr key={category.id}>
                   <td className="font-extrabold">{category.name}</td>
                   <td>{category.item_count}</td>
                   <td><StatusPill active={category.active} label={category.active ? "Đang dùng" : "Ngừng dùng"} /></td>
-                  <td><div className="flex gap-1"><button type="button" onClick={() => editCategory(category)} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 font-bold text-primary hover:bg-primary-fixed"><Pencil className="h-4 w-4" />Sửa</button><button type="button" onClick={() => void toggleCategory(category)} className="inline-flex h-8 items-center rounded-lg px-2 font-bold text-on-surface-variant hover:bg-surface-container-low">{category.active ? "Ngừng" : "Mở lại"}</button><button type="button" onClick={() => void removeCategory(category)} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 font-bold text-error hover:bg-error-container"><Trash2 className="h-4 w-4" />Xóa</button></div></td>
+                  <td><div className="flex gap-1"><button type="button" onClick={() => editCategory(category)} className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 font-bold text-primary hover:bg-primary-fixed"><Pencil className="h-4 w-4" />Sửa</button><button type="button" onClick={() => void toggleCategory(category)} className="inline-flex h-8 items-center rounded-[6px] px-2 font-bold text-on-surface-variant hover:bg-surface-container-low">{category.active ? "Ngừng" : "Mở lại"}</button><button type="button" onClick={() => void removeCategory(category)} className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 font-bold text-error hover:bg-error-container"><Trash2 className="h-4 w-4" />Xóa</button></div></td>
                 </tr>)}
               </tbody>
             </table>
-          </DataTableFrame>
+          </PaginatedTableFrame>
         </> : <>
-        <p className="mb-4 text-sm font-semibold text-on-surface-variant">Nhà hàng không chia khu bếp có thể để món ở chế độ tự phân tuyến.</p>
-        <form className="mb-5 grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={submitStation}>
+        <p className="mb-3 text-sm font-semibold text-on-surface-variant">Nhà hàng không chia khu bếp có thể để món ở chế độ tự phân tuyến.</p>
+        <form className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={submitStation}>
           <Field label="Tên trạm bếp"><TextInput value={stationName} onChange={(event) => setStationName(event.target.value)} placeholder="Ví dụ: Bếp nóng, Quầy bar..." required /></Field>
           <div className="flex items-end gap-2"><ActionButton variant="primary" type="submit" disabled={savingStation}>{editingStationId ? "Lưu" : "Thêm"}</ActionButton>{editingStationId ? <ActionButton onClick={resetStationForm}>Hủy</ActionButton> : null}</div>
         </form>
-        <DataTableFrame>
-          <table className="min-w-[560px]">
+        <PaginatedTableFrame
+          wrapperClassName="p-0"
+          page={stationPage}
+          totalPages={stationTotalPages}
+          onPageChange={setStationPage}
+        >
+          <table className="w-full min-w-[480px]">
             <thead><tr>{["Trạm bếp", "Trạng thái", "Thao tác"].map((header) => <th key={header}>{header}</th>)}</tr></thead>
             <tbody>
-              {stations.map((station) => <tr key={station.id}>
+              {paginatedStations.map((station) => <tr key={station.id}>
                 <td className="font-extrabold">{station.name}</td>
                 <td><StatusPill active={station.active} label={station.active ? "Đang dùng" : "Ngừng dùng"} /></td>
-                <td><div className="flex gap-1"><button type="button" onClick={() => editStation(station)} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 font-bold text-primary hover:bg-primary-fixed"><Pencil className="h-4 w-4" />Sửa</button><button type="button" onClick={() => void toggleStation(station)} className="inline-flex h-8 items-center rounded-lg px-2 font-bold text-on-surface-variant hover:bg-surface-container-low">{station.active ? "Ngừng" : "Mở lại"}</button><button type="button" onClick={() => setDeletingStation(station)} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 font-bold text-error hover:bg-error-container"><Trash2 className="h-4 w-4" />Xóa</button></div></td>
+                <td><div className="flex gap-1"><button type="button" onClick={() => editStation(station)} className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 font-bold text-primary hover:bg-primary-fixed"><Pencil className="h-4 w-4" />Sửa</button><button type="button" onClick={() => void toggleStation(station)} className="inline-flex h-8 items-center rounded-[6px] px-2 font-bold text-on-surface-variant hover:bg-surface-container-low">{station.active ? "Ngừng" : "Mở lại"}</button><button type="button" onClick={() => setDeletingStation(station)} className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 font-bold text-error hover:bg-error-container"><Trash2 className="h-4 w-4" />Xóa</button></div></td>
               </tr>)}
               {!stations.length ? <tr><td colSpan={3} className="py-10 text-center font-semibold text-outline">Chưa cấu hình trạm bếp.</td></tr> : null}
             </tbody>
           </table>
-        </DataTableFrame>
+        </PaginatedTableFrame>
         </>}
       </Modal>
 
       <Modal
         open={Boolean(deletingStation)}
         title="Xóa trạm bếp"
-        description="Trạm đã có lịch sử đơn sẽ được ngừng dùng thay vì xóa để bảo toàn dữ liệu."
         onClose={() => setDeletingStation(null)}
         onSubmit={confirmDeleteStation}
         closeDisabled={deletingStationPending}
@@ -684,7 +822,6 @@ export function MenuCatalogPage() {
       <Modal
         open={Boolean(deletingItem)}
         title="Xóa món"
-        description="Món đã phát sinh đơn hoặc công thức sẽ được ngừng bán để giữ nguyên lịch sử."
         onClose={() => setDeletingItem(null)}
         onSubmit={confirmDelete}
         closeDisabled={deleting}

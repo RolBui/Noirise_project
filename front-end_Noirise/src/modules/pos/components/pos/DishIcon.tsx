@@ -45,7 +45,7 @@ export const DishIcon: React.FC<DishIconProps> = ({ category = "", name = "", si
       style={{
         width: `${size}px`,
         height: `${size}px`,
-        borderRadius: "14px",
+        borderRadius: "6px",
         background: bg,
         display: "flex",
         alignItems: "center",

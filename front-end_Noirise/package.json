@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@kitchenflow/ui": "*",
+    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.546.0",
     "next": "^16.4.6",
+    "radix-ui": "^1.8.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-toastify": "^11.1.0",

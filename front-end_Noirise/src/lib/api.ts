@@ -5,8 +5,8 @@ import { API_BASE_URL, resolveMediaUrl } from "../shared/api/config";
 export { API_BASE_URL, resolveMediaUrl } from "../shared/api/config";
 export const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
-const ACCESS_TOKEN_STORAGE_KEY = "kitchenflow-access-token";
-const AUTH_UNAUTHORIZED_EVENT = "kitchenflow:auth-unauthorized";
+const ACCESS_TOKEN_STORAGE_KEY = "noirise-access-token";
+const AUTH_UNAUTHORIZED_EVENT = "noirise:auth-unauthorized";
 
 export interface AuthUser {
   id: string;
@@ -15,6 +15,7 @@ export interface AuthUser {
   role: KitchenRole;
   roleLabel: string;
   permissions?: string[];
+  workspaces?: string[];
   branch: string;
 }
 
@@ -207,6 +208,7 @@ export interface AdminDashboardDto {
   kpis: {
     order_value_today: number;
     order_count_today: number;
+    guest_count_today?: number;
     unprinted_order_count: number;
     average_food_cost_percent: number;
     waste_cost_today: number;
@@ -218,6 +220,7 @@ export interface AdminDashboardDto {
     date: string;
     order_value: number;
     order_count: number;
+    guest_count?: number;
   }>;
   alerts: Array<{
     id: string;
@@ -230,11 +233,27 @@ export interface AdminDashboardDto {
   recent_orders: Array<{
     id: string;
     ticket_no: string;
+    order_code?: string;
     table_name: string;
+    order_type?: "dine_in" | "takeaway";
+    cashier_name?: string;
     opened_at: string;
     item_count: number;
+    items_summary?: string;
+    payment_method?: "cash" | "qr" | "card" | null;
+    status?: "serving" | "completed" | "cancelled";
+    subtotal?: number;
+    discount_amt?: number;
+    discount_code?: string | null;
+    tax_amt?: number;
     order_value: number;
     print_status: "pending" | "printed";
+    items?: Array<{
+      item_name: string;
+      quantity: number;
+      unit_price: number;
+      note?: string | null;
+    }>;
   }>;
   low_stock_items: Array<{
     id: string;
@@ -252,6 +271,54 @@ export interface AdminBranchSettingsDto {
   code: string;
   currency: string;
   timezone: string;
+}
+
+export interface PromotionGiftItem {
+  menu_item_id: string;
+  menu_item_name: string;
+  quantity: number;
+}
+
+export interface PromotionDto {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  discount_type: "percentage" | "fixed" | "free_item";
+  discount_value: number;
+  gift_items: PromotionGiftItem[];
+  max_discount_amt: number | null;
+  min_order_amt: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  status: "draft" | "active" | "paused";
+  usage_limit: number | null;
+  usage_count: number;
+  applies_dine_in: boolean;
+  applies_takeaway: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PromotionPayload {
+  code: string;
+  name: string;
+  description?: string | null;
+  discount_type: "percentage" | "fixed" | "free_item";
+  discount_value: number;
+  gift_items?: PromotionGiftItem[];
+  max_discount_amt?: number | null;
+  min_order_amt?: number;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  status?: "draft" | "active" | "paused";
+  usage_limit?: number | null;
+  applies_dine_in: boolean;
+  applies_takeaway: boolean;
 }
 
 export interface IngredientDto {
@@ -542,8 +609,24 @@ export function listSuppliers() {
   return apiGet<SupplierDto[]>("/suppliers");
 }
 
-export function getAdminDashboard() {
-  return apiGet<AdminDashboardDto>("/admin/dashboard");
+export function getAdminDashboard(range: "7d" | "30d" | "1y" = "7d") {
+  return apiGet<AdminDashboardDto>(`/admin/dashboard?range=${range}`);
+}
+
+export function listPromotions() {
+  return apiGet<PromotionDto[]>("/promotions");
+}
+
+export function createPromotion(payload: PromotionPayload) {
+  return apiPost<PromotionDto>("/promotions", payload);
+}
+
+export function updatePromotion(promotionId: string, payload: Partial<PromotionPayload>) {
+  return apiPatch<PromotionDto>(`/promotions/${promotionId}`, payload);
+}
+
+export function deletePromotion(promotionId: string) {
+  return apiDelete<{ id: string; mode: "deleted" | "archived" }>(`/promotions/${promotionId}`);
 }
 
 export function listAdminStaff() {

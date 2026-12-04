@@ -11,11 +11,12 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ApiError, authApi, subscribeToUnauthorized, type AuthUser } from "./api";
+import { canAccessWorkspace, type WorkspaceId } from "./workspaces";
 
 interface AuthContextValue {
   user: AuthUser | null;
   isCheckingSession: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -69,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (email: string, password: string) => {
     const response = await authApi.login(email, password);
     setUser(response.user);
+    return response.user;
   }, []);
 
   const logout = useCallback(async () => {
@@ -152,5 +154,32 @@ export function RequirePermission({
     return null;
   }
 
+  return children;
+}
+
+export function RequireWorkspaceAccess({
+  workspace,
+  children,
+}: {
+  workspace: WorkspaceId;
+  children: ReactNode;
+}) {
+  const { user, isCheckingSession } = useAuth();
+  const pathname = usePathname();
+  const router = useRouter();
+  const allowed = canAccessWorkspace(user, workspace);
+
+  useEffect(() => {
+    if (isCheckingSession) return;
+    if (!user) {
+      router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
+      return;
+    }
+    if (!allowed) {
+      router.replace("/workspace");
+    }
+  }, [allowed, isCheckingSession, pathname, router, user]);
+
+  if (isCheckingSession || !user || !allowed) return null;
   return children;
 }

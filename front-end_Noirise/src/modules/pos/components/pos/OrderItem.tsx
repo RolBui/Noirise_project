@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Minus, Plus, MoreHorizontal } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { type ProductItem } from "../../types";
 import { resolveMediaUrl } from "../../api";
 import { DishIcon } from "./DishIcon";
@@ -63,15 +63,6 @@ export const OrderItem: React.FC<OrderItemProps> = ({
       </div>
 
       <div className="pos-order-item-actions">
-        <button
-          type="button"
-          className="pos-action-icon-btn"
-          title="Tùy chọn món"
-          aria-label="Tùy chọn món"
-        >
-          <MoreHorizontal size={16} />
-        </button>
-
         <div className="pos-qty-stepper">
           <button
             type="button"
@@ -80,7 +71,7 @@ export const OrderItem: React.FC<OrderItemProps> = ({
             title="Giảm số lượng"
             aria-label="Giảm số lượng"
           >
-            <Minus size={13} />
+            <Minus size={15} />
           </button>
           <span className="pos-qty-val">{item.qty}</span>
           <button
@@ -90,7 +81,7 @@ export const OrderItem: React.FC<OrderItemProps> = ({
             title="Tăng số lượng"
             aria-label="Tăng số lượng"
           >
-            <Plus size={13} />
+            <Plus size={15} />
           </button>
         </div>
       </div>

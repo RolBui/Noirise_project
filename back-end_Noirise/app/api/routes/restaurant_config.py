@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-from uuid import uuid4
-
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
@@ -15,13 +12,13 @@ from app.core.auth import (
     require_any_permission,
     role_permissions,
 )
-from app.core.config import BACKEND_ROOT
 from app.db.session import get_db
+from app.media_service import MediaStorageUnavailable, upload_menu_image
 from app.services import get_default_branch
+from app.table_service import default_table_dimensions, next_auto_table_position
 
 
 router = APIRouter()
-MENU_IMAGE_DIRECTORY = BACKEND_ROOT / "media" / "menu-items"
 MENU_IMAGE_TYPES = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
@@ -37,14 +34,7 @@ def context_role(context: AuthenticatedUser) -> str:
 
 def require_manager(context: AuthenticatedUser) -> None:
     role = context_role(context)
-    permissions = set(role_permissions(role))
-    if context.restaurant_membership:
-        permissions.update(
-            permission.permission_code
-            for permission in context.restaurant_membership.permissions
-        )
-    permissions = expand_permissions(permissions)
-    if not permissions.intersection({"branch.manage", "kitchen.manage"}):
+    if role not in {"admin", "branch_manager"}:
         raise HTTPException(status_code=403, detail="Manager access is required.")
 
 
@@ -95,6 +85,13 @@ def serialize_table(table: models.DiningTable) -> dict:
         "code": table.code,
         "name": table.name,
         "capacity": table.capacity,
+        "shape": table.shape or "rectangle",
+        "position_x": float(table.position_x),
+        "position_y": float(table.position_y),
+        "width": float(table.width),
+        "height": float(table.height),
+        "rotation": float(table.rotation),
+        "cleaning_required": bool(table.cleaning_required),
         "status": table.status,
         "display_order": table.display_order,
         "active": table.active,
@@ -338,12 +335,31 @@ def create_table(
     )
     if existing:
         raise HTTPException(status_code=409, detail="Dining table code already exists.")
+    default_w, default_h = default_table_dimensions(payload.capacity, payload.shape)
+    width = payload.width or default_w
+    height = payload.height or default_h
+    if payload.position_x is not None and payload.position_y is not None:
+        pos_x, pos_y = payload.position_x, payload.position_y
+    else:
+        pos_x, pos_y = next_auto_table_position(
+            db,
+            branch_id=branch_id,
+            area_id=area.id,
+            width=width,
+            height=height,
+        )
     table = models.DiningTable(
         branch_id=branch_id,
         area_id=area.id,
         code=code,
         name=payload.name.strip(),
         capacity=payload.capacity,
+        shape=payload.shape,
+        position_x=pos_x,
+        position_y=pos_y,
+        width=width,
+        height=height,
+        rotation=payload.rotation,
         status=payload.status,
         display_order=payload.display_order,
     )
@@ -546,8 +562,7 @@ async def upload_menu_item_image(
         require_any_permission("menu.manage")
     ),
 ) -> dict:
-    extension = MENU_IMAGE_TYPES.get(image.content_type or "")
-    if extension is None:
+    if image.content_type not in MENU_IMAGE_TYPES:
         raise HTTPException(
             status_code=415,
             detail="Only JPEG, PNG, and WebP menu images are supported.",
@@ -558,11 +573,13 @@ async def upload_menu_item_image(
     if not contents:
         raise HTTPException(status_code=422, detail="Menu image is empty.")
 
-    MENU_IMAGE_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    filename = f"{uuid4().hex}{extension}"
-    destination = Path(MENU_IMAGE_DIRECTORY, filename)
-    destination.write_bytes(contents)
-    return {"image_url": f"/media/menu-items/{filename}"}
+    try:
+        return {"image_url": upload_menu_image(contents)}
+    except MediaStorageUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Image storage is unavailable. Configure Cloudinary on the API server.",
+        ) from exc
 
 
 @router.post("/menu-items", status_code=201)
