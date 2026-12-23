@@ -63,6 +63,12 @@ def _sync_table_management_columns() -> None:
     number_type = "DOUBLE PRECISION" if dialect == "postgresql" else "FLOAT"
     datetime_type = "TIMESTAMP" if dialect == "postgresql" else "DATETIME"
     add_missing(
+        "branches",
+        [
+            ("target_food_cost_percent", f"{number_type} NOT NULL DEFAULT 30.0"),
+        ],
+    )
+    add_missing(
         "pos_orders",
         [
             ("payment_status", "VARCHAR(40) NOT NULL DEFAULT 'unpaid'"),

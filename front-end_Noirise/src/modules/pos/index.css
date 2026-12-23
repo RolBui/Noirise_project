@@ -9,14 +9,26 @@
   text-rendering: optimizeLegibility;
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+  }
+
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
 }
 
 /* Hide all browser-native scrollbars across POS web while preserving smooth scrolling */
@@ -32,16 +44,6 @@ body,
   display: none !important; /* Chrome, Safari, Opera */
   width: 0 !important;
   height: 0 !important;
-}
-
-button,
-input,
-textarea {
-  font: inherit;
-}
-
-button {
-  cursor: pointer;
 }
 
 .app-shell {

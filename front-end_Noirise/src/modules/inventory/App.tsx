@@ -31,7 +31,7 @@ import {
   TextAreaInput,
   TextInput,
   Toast,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import { Pagination } from "@/src/components/ui/app-pagination";
 import {
   DateRangePicker,
@@ -86,6 +86,11 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import {
+  KPI_PALETTES,
+  MetricSparklineCard,
+} from "@/src/components/MetricSparklineCard";
+import { listMLForecasts, type MLForecastDto } from "@/src/lib/api";
 import {
   Area,
   AreaChart,
@@ -1864,11 +1869,11 @@ function InventoryApp({
         <div
           className={cn(
             "relative flex h-dvh min-w-0 flex-1 flex-col overflow-hidden transition-[margin] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
-            isSidebarPinned ? "md:ml-[260px]" : "md:ml-[88px]",
+            isSidebarPinned ? "md:ml-[232px]" : "md:ml-[84px]",
           )}
           style={
             {
-              "--inventory-sidebar-offset": isSidebarPinned ? "260px" : "88px",
+              "--inventory-sidebar-offset": isSidebarPinned ? "232px" : "84px",
             } as CSSProperties
           }
         >
@@ -1892,28 +1897,26 @@ function InventoryApp({
                 className="w-full max-w-none p-4 flex flex-col gap-4"
                 actions={
                   activeSection === "inventory-dashboard" ? (
-                    <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
-                      <ActionButton tone="primary" onClick={handleExportInventoryDashboard}>
-                        <Download className="h-4 w-4" />
-                        Xuất file
-                      </ActionButton>
-                      <div className="relative min-w-36">
-                        <select
-                        aria-label="Khoảng thời gian thống kê"
-                        className="w-full appearance-none bg-surface-container-lowest border border-surface-variant text-sm py-2 pl-4 pr-10 rounded-[6px] focus:outline-none focus:border-primary cursor-pointer text-on-surface"
-                        onChange={(event) =>
-                          setDashboardRange(
-                            event.target.value as InventoryDashboardRange,
-                          )
-                        }
-                        value={dashboardRange}
-                      >
-                        <option value="7d">7 ngày qua</option>
-                        <option value="30d">30 ngày qua</option>
-                        <option value="1y">1 năm qua</option>
-                        </select>
-                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" />
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <div className="w-36">
+                        <SelectInput
+                          aria-label="Khoảng thời gian thống kê"
+                          onChange={(event) =>
+                            setDashboardRange(
+                              event.target.value as InventoryDashboardRange,
+                            )
+                          }
+                          value={dashboardRange}
+                        >
+                          <option value="7d">7 ngày qua</option>
+                          <option value="30d">30 ngày qua</option>
+                          <option value="1y">1 năm qua</option>
+                        </SelectInput>
                       </div>
+                      <ActionButton variant="primary" onClick={handleExportInventoryDashboard}>
+                        <Download className="h-4 w-4" />
+                        Xuất
+                      </ActionButton>
                     </div>
                   ) : undefined
                 }
@@ -1985,9 +1988,9 @@ function InventorySidebar({
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         className={cn(
-          "fixed left-0 top-0 z-50 h-dvh w-[260px] bg-surface-container-lowest transition-[width,transform] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)] will-change-[width,transform]",
+          "fixed left-0 top-0 z-50 h-dvh bg-surface-container-lowest transition-[width,transform] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)] will-change-[width,transform]",
           isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
-          isPinned ? "md:w-[260px]" : "md:w-[88px]",
+          isPinned || isMobileOpen ? "w-[232px]" : "w-[84px]",
         )}
       >
         <div
@@ -2000,21 +2003,21 @@ function InventorySidebar({
         <div
           className={cn(
             "flex h-16 shrink-0 items-center border-b border-outline-variant bg-surface-container-lowest transition-[padding,width] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
-            isBrandExpanded ? "w-[260px] px-6" : "w-[88px] justify-center px-0",
+            isBrandExpanded ? "w-[232px] px-4" : "w-[84px] justify-center px-0",
           )}
         >
           <button
             type="button"
             onClick={() => onSectionChange("inventory-dashboard")}
             className={cn(
-              "flex h-14 items-center overflow-hidden rounded-lg transition-[width] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
-              isBrandExpanded ? "w-[208px] gap-3" : "w-14 justify-center",
+              "flex h-12 items-center overflow-hidden rounded-[6px] transition-[width] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
+              isBrandExpanded ? "w-[196px] gap-3" : "w-12 justify-center",
             )}
           >
             <span
               className={cn(
                 "relative block h-16 shrink-0 overflow-hidden transition-[opacity,width] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
-                isBrandExpanded ? "w-[208px] opacity-100" : "w-0 opacity-0",
+                isBrandExpanded ? "w-[196px] opacity-100" : "w-0 opacity-0",
               )}
             >
               <img
@@ -2025,8 +2028,8 @@ function InventorySidebar({
             </span>
             <img
               className={cn(
-                "h-14 shrink-0 object-contain transition-[opacity,width] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
-                isBrandExpanded ? "w-0 opacity-0" : "w-14 opacity-100",
+                "h-12 shrink-0 object-contain transition-[opacity,width] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
+                isBrandExpanded ? "w-0 opacity-0" : "w-12 opacity-100",
               )}
               src="/image/logo_icon1.png"
               alt="Logo"
@@ -2036,7 +2039,7 @@ function InventorySidebar({
             type="button"
             aria-label="Đóng menu"
             onClick={onMobileClose}
-            className="ml-auto rounded-lg p-2 text-outline hover:bg-surface-container-low md:hidden"
+            className="ml-auto rounded-[6px] p-2 text-outline hover:bg-surface-container-low md:hidden"
           >
             <X className="h-5 w-5" />
           </button>
@@ -2044,15 +2047,21 @@ function InventorySidebar({
 
         <nav
           className={cn(
-            "absolute bottom-0 left-0 top-16 flex flex-col overflow-x-hidden overflow-y-auto bg-surface-container-lowest pb-4 transition-[width,padding,box-shadow] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
+            "absolute bottom-0 left-0 top-16 flex flex-col overflow-x-hidden overflow-y-auto bg-surface-container-lowest py-5 transition-[width,padding,box-shadow] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
             isExpanded
-              ? "w-[260px] px-4 shadow-lg shadow-black/5"
-              : "w-[88px] px-4",
+              ? "w-[232px] px-3 shadow-lg shadow-black/5"
+              : "w-[84px] px-3.5",
             !isPinned && isHovered ? "border-r border-outline-variant" : "",
           )}
         >
-          {visibleNavGroups.map((group) => (
-            <div className="flex flex-col gap-2 pt-5" key={group.label}>
+          {visibleNavGroups.map((group, groupIndex) => (
+            <div
+              className={cn(
+                "flex flex-col gap-2.5",
+                groupIndex > 0 && "mt-4 border-t border-outline-variant pt-4",
+              )}
+              key={group.label}
+            >
               {group.items.map((item) => {
                 const children = item.children ?? [];
                 const isOpen = openNavItems[item.id] ?? false;
@@ -2141,28 +2150,28 @@ function SidebarNavButton({
       title={!isExpanded ? label : undefined}
       onClick={onClick}
       className={cn(
-        "group relative flex w-full items-center overflow-hidden whitespace-nowrap rounded-lg text-left transition-colors",
+        "group relative flex w-full items-center overflow-hidden whitespace-nowrap rounded-[6px] text-left transition-colors",
         depth > 0 ? "h-9" : "h-11",
         isExpanded ? "px-3" : "justify-center",
         active
           ? "bg-sidebar-active-bg font-semibold text-sidebar-active-text"
-          : "text-outline hover:bg-surface-container-low hover:text-on-surface",
+          : "font-medium text-on-surface hover:bg-surface-container-low hover:text-on-surface",
       )}
     >
       <Icon
-        strokeWidth={active ? 2.5 : 2}
+        strokeWidth={active ? 2.25 : 1.85}
         className={cn(
           "shrink-0 transition-colors",
-          depth > 0 ? "h-[17px] w-[17px]" : "h-[21px] w-[21px]",
+          depth > 0 ? "h-[17px] w-[17px]" : "h-5 w-5",
           active
             ? "text-sidebar-active-icon"
-            : "text-outline group-hover:text-on-surface",
+            : "text-on-surface/80 group-hover:text-on-surface",
         )}
       />
       <span
         className={cn(
           "min-w-0 overflow-hidden transition-[opacity,margin,width] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]",
-          depth > 0 ? "text-[13px] font-semibold" : "text-[14px] font-semibold",
+          depth > 0 ? "text-[13px]" : "text-sm",
           isExpanded ? "ml-3 w-auto flex-1 opacity-100" : "ml-0 w-0 opacity-0",
         )}
       >
@@ -2390,7 +2399,6 @@ function MetricSparkline({
 }
 
 function MetricCard({
-  icon: Icon,
   label,
   tone = "good",
   value,
@@ -2404,68 +2412,25 @@ function MetricCard({
   helper: string;
   trend?: number[];
 }) {
-  const hasRightContent = Boolean(trend || Icon);
-  const toneStyle = metricToneStyles[tone];
+  const palette =
+    tone === "danger"
+      ? KPI_PALETTES.danger
+      : tone === "warning"
+        ? KPI_PALETTES.warning
+        : tone === "info"
+          ? KPI_PALETTES.primary
+          : KPI_PALETTES.success;
 
   return (
-    <div className="bg-surface-container-lowest rounded-[6px] p-4 border border-surface-variant shadow-(--shadow-level-1) flex flex-col justify-between min-h-[132px]">
-      <div
-        className={cn(
-          "items-center gap-2",
-          hasRightContent ? "grid grid-cols-[minmax(0,1fr)_104px]" : "block",
-        )}
-      >
-        <div className="min-w-0 pr-1">
-          <p
-            className="text-on-surface font-semibold text-sm truncate"
-            title={label}
-          >
-            {label}
-          </p>
-          <h3
-            className="text-base font-bold text-on-surface mt-2 truncate"
-            title={value}
-          >
-            {value}
-          </h3>
-        </div>
-        {trend ? (
-          <div className="w-[104px] shrink-0 flex items-center justify-center">
-            <MetricSparkline
-              label={`${label} xu hướng`}
-              tone={tone}
-              values={trend}
-            />
-          </div>
-        ) : Icon ? (
-          <div className="w-[104px] shrink-0 flex items-center justify-end">
-            <div
-              className={cn(
-                "h-10 w-10 rounded-lg flex items-center justify-center shrink-0",
-                toneStyle.icon,
-              )}
-            >
-              <Icon className="h-5 w-5" />
-            </div>
-          </div>
-        ) : null}
-      </div>
-      <div className="mt-3 flex items-center gap-1.5 text-xs text-outline">
-        <span
-          className={cn(
-            "font-semibold",
-            tone === "danger"
-              ? "text-rose-600 dark:text-rose-400"
-              : tone === "warning"
-                ? "text-amber-600 dark:text-amber-400"
-                : "text-emerald-600 dark:text-emerald-400",
-          )}
-        >
-          {tone === "danger" ? "↘" : tone === "warning" ? "!" : "↗ +100%"}
-        </span>
-        <span className="text-outline truncate">{helper}</span>
-      </div>
-    </div>
+    <MetricSparklineCard
+      label={label}
+      value={value}
+      trend={tone === "danger" ? "Cảnh báo" : tone === "warning" ? "Theo dõi" : "Ổn định"}
+      isUp={tone !== "danger"}
+      subtext={helper}
+      sparkline={trend}
+      palette={palette}
+    />
   );
 }
 
@@ -2884,6 +2849,28 @@ function IngredientsScreen({
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isCreatingIngredient, setIsCreatingIngredient] = useState(false);
   const [page, setPage] = useState(1);
+  const [mlForecastByIngredient, setMlForecastByIngredient] = useState<
+    Record<string, MLForecastDto>
+  >({});
+
+  useEffect(() => {
+    let active = true;
+    listMLForecasts()
+      .then((rows) => {
+        if (!active) return;
+        const next: Record<string, MLForecastDto> = {};
+        for (const row of rows) {
+          next[row.ingredient_id] = row;
+        }
+        setMlForecastByIngredient(next);
+      })
+      .catch(() => {
+        if (active) setMlForecastByIngredient({});
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const normalizedQuery = query.trim().toLowerCase();
   const summary = {
     all: ingredients.length,
@@ -3025,6 +3012,7 @@ function IngredientsScreen({
             <IngredientsTable
               canManageIngredients={canManageIngredients}
               ingredients={paginatedIngredients}
+              mlForecastByIngredient={mlForecastByIngredient}
               onOpenIngredient={onOpenIngredient}
               onOpenIngredientAction={onOpenIngredientAction}
             />
@@ -3044,21 +3032,22 @@ function MiniSummary({
   tone?: "good" | "warning" | "danger" | "info";
   value: number | string;
 }) {
+  const palette =
+    tone === "danger"
+      ? KPI_PALETTES.danger
+      : tone === "warning"
+        ? KPI_PALETTES.warning
+        : tone === "info"
+          ? KPI_PALETTES.primary
+          : KPI_PALETTES.success;
+
   return (
-    <article className="rounded-[6px] border border-outline-variant bg-surface-container-lowest px-5 py-4 shadow-(--shadow-level-1)">
-      <p className="text-xs font-bold text-outline">{label}</p>
-      <p
-        className={cn(
-          "mt-2 text-lg font-semibold",
-          tone === "good" && "text-on-surface",
-          tone === "warning" && "text-amber-600",
-          tone === "danger" && "text-error",
-          tone === "info" && "text-primary",
-        )}
-      >
-        {value}
-      </p>
-    </article>
+    <MetricSparklineCard
+      label={label}
+      value={String(value)}
+      isUp={tone !== "danger"}
+      palette={palette}
+    />
   );
 }
 
@@ -3126,11 +3115,13 @@ function getPackagingMeta(ingredient: Ingredient) {
 function IngredientsTable({
   canManageIngredients,
   ingredients: rows,
+  mlForecastByIngredient = {},
   onOpenIngredient,
   onOpenIngredientAction,
 }: {
   canManageIngredients: boolean;
   ingredients: Ingredient[];
+  mlForecastByIngredient?: Record<string, MLForecastDto>;
   onOpenIngredient: (ingredient: Ingredient) => void;
   onOpenIngredientAction: (
     ingredient: Ingredient,
@@ -3224,6 +3215,15 @@ function IngredientsTable({
               </td>
               <td className="overflow-hidden px-5 py-4 align-middle">
                 <StockLevel ingredient={item} />
+                {mlForecastByIngredient[item.id] &&
+                mlForecastByIngredient[item.id].recommended_order_qty > 0 ? (
+                  <span
+                    className="mt-1 inline-flex items-center rounded-[6px] bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700"
+                    title={`Dự báo ${mlForecastByIngredient[item.id].horizon_days} ngày: ${mlForecastByIngredient[item.id].total_p10.toFixed(1)}–${mlForecastByIngredient[item.id].total_p90.toFixed(1)} (TB ${mlForecastByIngredient[item.id].total_p50.toFixed(1)}) · An toàn: ${mlForecastByIngredient[item.id].safety_stock.toFixed(1)}`}
+                  >
+                    Đề xuất nhập: +{mlForecastByIngredient[item.id].recommended_order_qty.toFixed(1)} {item.unit}
+                  </span>
+                ) : null}
               </td>
               <td className="overflow-hidden px-5 py-4 align-middle">
                 <span className="block truncate whitespace-nowrap">

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 import secrets
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -1610,8 +1611,56 @@ def category_food_cost(db: Session, branch_id: str | None = None) -> list[dict]:
     ]
 
 
-def actual_vs_theoretical(db: Session, branch_id: str | None = None) -> list[dict]:
+def _parse_local_date_bounds(
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> tuple[datetime, datetime | None]:
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
     period_start = datetime.utcnow() - timedelta(days=30)
+    period_end: datetime | None = None
+
+    if date_from:
+        try:
+            parsed_from = date.fromisoformat(date_from)
+            period_start = (
+                datetime.combine(parsed_from, time.min, tzinfo=tz)
+                .astimezone(timezone.utc)
+                .replace(tzinfo=None)
+            )
+        except ValueError:
+            pass
+
+    if date_to:
+        try:
+            parsed_to = date.fromisoformat(date_to)
+            period_end = (
+                datetime.combine(parsed_to, time.max, tzinfo=tz)
+                .astimezone(timezone.utc)
+                .replace(tzinfo=None)
+            )
+        except ValueError:
+            pass
+
+    return period_start, period_end
+
+
+def actual_vs_theoretical(
+    db: Session,
+    branch_id: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> list[dict]:
+    period_start, period_end = _parse_local_date_bounds(date_from, date_to)
+    conditions = [
+        models.Ingredient.active.is_(True),
+        models.InventoryMovement.created_at >= period_start,
+        models.InventoryMovement.movement_type.in_(
+            ("sale_consumption", "waste", "stocktake_loss")
+        ),
+    ]
+    if period_end is not None:
+        conditions.append(models.InventoryMovement.created_at <= period_end)
+
     query = (
         select(
             models.Ingredient,
@@ -1630,18 +1679,13 @@ def actual_vs_theoretical(db: Session, branch_id: str | None = None) -> list[dic
                     else_=0,
                 )
             ).label("variance_usage"),
+            func.max(models.InventoryMovement.created_at).label("last_recorded_at"),
         )
         .join(
             models.InventoryMovement,
             models.InventoryMovement.ingredient_id == models.Ingredient.id,
         )
-        .where(
-            models.Ingredient.active.is_(True),
-            models.InventoryMovement.created_at >= period_start,
-            models.InventoryMovement.movement_type.in_(
-                ("sale_consumption", "waste", "stocktake_loss")
-            ),
-        )
+        .where(*conditions)
         .options(selectinload(models.Ingredient.unit))
         .group_by(models.Ingredient.id)
         .order_by(models.Ingredient.name)
@@ -1650,10 +1694,10 @@ def actual_vs_theoretical(db: Session, branch_id: str | None = None) -> list[dic
         query = query.where(models.InventoryMovement.branch_id == branch_id)
 
     rows = []
-    for ingredient, theoretical_value, variance_value in db.execute(query).all():
-        theoretical = round(float(theoretical_value or 0), 2)
-        variance_qty = round(float(variance_value or 0), 2)
-        actual = round(theoretical + variance_qty, 2)
+    for ingredient, theoretical_value, variance_value, last_recorded_at in db.execute(query).all():
+        theoretical = round(float(theoretical_value or 0), 4)
+        variance_qty = round(float(variance_value or 0), 4)
+        actual = round(theoretical + variance_qty, 4)
         variance_percent = (
             round((variance_qty / theoretical) * 100, 1)
             if theoretical > 0
@@ -1668,6 +1712,12 @@ def actual_vs_theoretical(db: Session, branch_id: str | None = None) -> list[dic
                 "variance_qty": variance_qty,
                 "variance_percent": variance_percent,
                 "variance_cost": round(variance_qty * ingredient.latest_unit_cost),
+                "theoretical_cost": round(theoretical * ingredient.latest_unit_cost),
+                "last_recorded_at": (
+                    last_recorded_at.replace(tzinfo=timezone.utc).isoformat()
+                    if last_recorded_at is not None
+                    else None
+                ),
                 "status": (
                     "critical"
                     if variance_percent >= 10
@@ -1737,13 +1787,15 @@ def food_cost_kpis(db: Session, branch_id: str | None = None) -> list[dict]:
     waste_cost = direct_waste_cost + stocktake_loss_cost
     low_stock_count = db.scalar(low_stock_query) or 0
     critical_count = db.scalar(critical_query) or 0
+    branch = db.get(models.Branch, branch_id) if branch_id else get_default_branch(db)
+    branch_target = branch.target_food_cost_percent if branch else 30.0
 
     return [
         {
             "label": "Food cost hiện tại",
             "value": f"{avg_food_cost:.1f}%",
-            "helper": "Mục tiêu 30%",
-            "tone": "warning" if avg_food_cost > 30 else "good",
+            "helper": f"Mục tiêu {branch_target:g}%",
+            "tone": "warning" if avg_food_cost > branch_target else "good",
         },
         {
             "label": "Giá trị tồn kho",
@@ -1785,3 +1837,24 @@ def generated_recommendations(
                 }
             )
     return recommendations
+
+
+def update_branch_target_food_cost(
+    db: Session,
+    branch: models.Branch,
+    new_target: float,
+) -> float:
+    """Update branch default Food Cost target and cascade to recipes using the previous default."""
+    normalized_target = round(float(new_target), 1)
+    previous_target = round(float(branch.target_food_cost_percent or 30.0), 1)
+    branch.target_food_cost_percent = normalized_target
+    db.add(branch)
+    if normalized_target != previous_target:
+        recipes = db.scalars(
+            select(models.Recipe).where(models.Recipe.branch_id == branch.id)
+        ).all()
+        for recipe in recipes:
+            if round(float(recipe.target_food_cost_percent or 30.0), 1) == previous_target:
+                recipe.target_food_cost_percent = normalized_target
+                db.add(recipe)
+    return normalized_target

@@ -10,11 +10,11 @@
   --kf-background: #f3f6f9;
   --kf-surface: #ffffff;
   --kf-surface-subtle: #f8fafc;
-  --kf-text: #17181d;
-  --kf-text-muted: #747887;
+  --kf-text: #111827;
+  --kf-text-muted: #374151;
   --kf-border: #dde4ee;
-  --kf-success: #079669;
-  --kf-success-soft: #dcfce7;
+  --kf-success: #16a34a;
+  --kf-success-soft: #bbf7d0;
   --kf-warning: #d97706;
   --kf-warning-soft: #fef3c7;
   --kf-danger: #dc2626;
@@ -575,16 +575,16 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 .kf-status-badge--neutral {
-  color: #5d6472;
-  background: #eef1f5;
+  color: #1f2937;
+  background: #e5e7eb;
 }
 .kf-status-badge--primary {
   color: #414fc5;
   background: var(--kf-primary-soft);
 }
 .kf-status-badge--success {
-  color: #08734f;
-  background: var(--kf-success-soft);
+  color: #ffffff;
+  background: #16a34a;
 }
 .kf-status-badge--warning {
   color: #a95b05;
@@ -1447,15 +1447,23 @@ select::placeholder {
   padding: 0 16px;
   color: #172033;
   background: #ffffff;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 400;
 }
 
-.kf-login-input::placeholder,
+.kf-login-form .kf-login-input::placeholder,
 .kf-login-form input::placeholder,
 .kf-login-form textarea::placeholder {
   color: #98a1ae;
+  font-size: 17px;
   font-weight: 400;
+}
+
+.kf-login-input::-ms-reveal,
+.kf-login-input::-ms-clear,
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }
 
 .kf-login-input:focus,
@@ -1600,6 +1608,6 @@ select::placeholder {
   .kf-login-form select,
   .kf-login-form textarea {
     min-height: 52px;
-    font-size: 16px;
+    font-size: 18px;
   }
 }

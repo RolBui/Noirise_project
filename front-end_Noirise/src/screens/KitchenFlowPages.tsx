@@ -14,10 +14,13 @@ import {
   SelectInput,
   SideDrawer,
   TextInput,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import { useCallback } from "react";
 import Link from "next/link";
-import { MetricSparklineCard } from "@/src/components/MetricSparklineCard";
+import {
+  KPI_PALETTES,
+  MetricSparklineCard,
+} from "@/src/components/MetricSparklineCard";
 import {
   DateRangePicker,
   type DateRangeValue,
@@ -91,6 +94,7 @@ import {
   listFoodCostVariances,
   listIngredients,
   listInventoryMovements,
+  listMLAnomalies,
   listRecipes,
   listSupplierAccounts,
   listSuppliers,
@@ -111,6 +115,7 @@ import {
   type FoodCostVarianceDto,
   type IngredientDto,
   type InventoryMovementDto,
+  type MLAnomalyAlertDto,
   type RecipeDto,
   type SupplierAccountDto,
   type SupplierDto,
@@ -484,6 +489,7 @@ function ChartCard({
 
 export function ManagerDashboardPage() {
   const [dashboard, setDashboard] = useState<AdminDashboardDto | null>(null);
+  const [mlAnomalies, setMlAnomalies] = useState<MLAnomalyAlertDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [dashboardRange, setDashboardRange] = useState<"7d" | "30d" | "1y">("7d");
   const [recentOrderQuery, setRecentOrderQuery] = useState("");
@@ -505,7 +511,12 @@ export function ManagerDashboardPage() {
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
     try {
-      setDashboard(await getAdminDashboard(dashboardRange));
+      const [dashboardData, anomalyRows] = await Promise.all([
+        getAdminDashboard(dashboardRange),
+        listMLAnomalies().catch(() => [] as MLAnomalyAlertDto[]),
+      ]);
+      setDashboard(dashboardData);
+      setMlAnomalies(anomalyRows);
     } finally {
       setIsLoading(false);
     }
@@ -601,13 +612,13 @@ export function ManagerDashboardPage() {
   const sanitizedAlerts = useMemo(() => {
     const uuidRegex =
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-    return (dashboard?.alerts ?? []).slice(0, 4).map((alert) => {
+    const ruleAlerts = (dashboard?.alerts ?? []).map((alert) => {
       const hasRawUuid = uuidRegex.test(alert.description);
       const cleanDescription = hasRawUuid
         ? "Một số món trong đơn chưa có công thức định lượng để tính Food Cost."
         : alert.description;
       const targetHref = alert.action.toLowerCase().includes("công thức")
-        ? "/admin/recipes"
+        ? "/admin/food-cost/recipes"
         : alert.action.toLowerCase().includes("tồn kho")
           ? "/inventory"
           : "/admin/food-cost";
@@ -617,7 +628,21 @@ export function ManagerDashboardPage() {
         targetHref,
       };
     });
-  }, [dashboard]);
+    const anomalyItems = mlAnomalies.map((item) => ({
+      id: `ml-${item.id}`,
+      severity: item.severity === "critical" ? "critical" : "warning",
+      title: `Hao hụt bất thường: ${item.ingredient_name}`,
+      description: `Lệch +${item.variance_qty.toFixed(2)} so với định mức lý thuyết (z-score ${item.z_score.toFixed(2)}).`,
+      cost_impact: item.variance_cost,
+      action: "Xem cảnh báo",
+      status: "open",
+      created_at: item.created_at ?? item.detected_date ?? "",
+      targetHref: "/admin/food-cost/alerts",
+    }));
+    return [...anomalyItems, ...ruleAlerts];
+  }, [dashboard, mlAnomalies]);
+
+  const visibleAlerts = useMemo(() => sanitizedAlerts.slice(0, 3), [sanitizedAlerts]);
 
   const criticalAlertCount = sanitizedAlerts.filter(
     (item) => item.severity === "critical",
@@ -719,25 +744,23 @@ export function ManagerDashboardPage() {
     <PageShell
       title="Vận hành nhà hàng theo thời gian thực"
       actions={
-        <>
-          <ActionButton tone="primary" onClick={exportDashboardCsv}>
-            <Download className="h-4 w-4" />
-            Xuất file
-          </ActionButton>
-          <div className="relative min-w-36">
-            <select
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-36">
+            <SelectInput
               aria-label="Khoảng thời gian thống kê"
-              className="w-full appearance-none rounded-[6px] border border-surface-variant bg-surface-container-lowest py-2 pl-4 pr-10 text-sm text-on-surface focus:border-primary focus:outline-none"
               value={dashboardRange}
               onChange={(event) => setDashboardRange(event.target.value as "7d" | "30d" | "1y")}
             >
               <option value="7d">7 ngày qua</option>
               <option value="30d">30 ngày qua</option>
               <option value="1y">1 năm qua</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" />
+            </SelectInput>
           </div>
-        </>
+          <ActionButton variant="primary" onClick={exportDashboardCsv}>
+            <Download className="h-4 w-4" />
+            Xuất
+          </ActionButton>
+        </div>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -752,15 +775,16 @@ export function ManagerDashboardPage() {
         </Card>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[1.45fr_0.9fr]">
-        <Card>
+      <div className="grid gap-5 xl:grid-cols-12">
+        <Card className="flex flex-col xl:col-span-7">
           <CardHeader
             divider={false}
             icon={FileBarChart}
             title="Giá trị đơn và số đơn"
           />
-          <div className="h-80 px-3 py-4">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="flex min-h-[320px] flex-1 flex-col px-3 py-4">
+            <div className="min-h-[288px] w-full flex-1">
+              <ResponsiveContainer width="100%" height="100%" minHeight={288}>
               <AreaChart data={orderTrend}>
                 <defs>
                   <linearGradient id="adminOrderValue" x1="0" x2="0" y1="0" y2="1">
@@ -829,7 +853,8 @@ export function ManagerDashboardPage() {
                   name="Số đơn"
                 />
               </AreaChart>
-            </ResponsiveContainer>
+              </ResponsiveContainer>
+            </div>
           </div>
           <div className="grid gap-3 border-t border-outline-variant px-5 py-4 text-xs font-bold text-outline sm:grid-cols-2">
             <div className="flex items-center justify-between gap-3 rounded-[6px] bg-surface-container-low px-3 py-2">
@@ -859,7 +884,7 @@ export function ManagerDashboardPage() {
           </div>
         </Card>
 
-        <Card className="flex flex-col">
+        <Card className="flex flex-col xl:col-span-5">
           <CardHeader
             icon={Bell}
             title="Cảnh báo vận hành"
@@ -895,7 +920,7 @@ export function ManagerDashboardPage() {
           </div>
 
           <div className="flex flex-1 flex-col gap-2.5 p-4">
-            {sanitizedAlerts.length === 0 ? (
+            {visibleAlerts.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center rounded-[6px] border border-dashed border-outline-variant py-8 text-center">
                 <PackageCheck className="mb-2 h-7 w-7 text-emerald-600" />
                 <p className="text-sm font-semibold text-on-surface">
@@ -906,7 +931,7 @@ export function ManagerDashboardPage() {
                 </p>
               </div>
             ) : (
-              sanitizedAlerts.map((alert) => {
+              visibleAlerts.map((alert) => {
                 const isCritical = alert.severity === "critical";
                 return (
                   <div
@@ -949,6 +974,19 @@ export function ManagerDashboardPage() {
               })
             )}
           </div>
+          {sanitizedAlerts.length > 0 && (
+            <div className="flex items-center justify-between border-t border-outline-variant px-5 py-4 text-xs font-semibold">
+              <span className="text-on-surface-variant">
+                Hiển thị {visibleAlerts.length}/{sanitizedAlerts.length} cảnh báo
+              </span>
+              <Link
+                href="/admin/food-cost/alerts"
+                className="text-primary transition-colors hover:underline"
+              >
+                Xem tất cả cảnh báo
+              </Link>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -1367,18 +1405,19 @@ export function HeadChefPage() {
     <PageShell title="Điều phối trạm bếp">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          ["Đơn đang xử lý", "42", UtensilsCrossed],
-          ["Đơn bị trễ", "5", AlertTriangle],
-          ["TG nấu trung bình", "13.8 phút", Clock3],
-          ["Trạm quá tải", "2", Flame],
-        ].map(([label, value, Icon]) => (
-          <KpiCard
-            key={label as string}
-            label={label as string}
-            value={value as string}
-            helper="Ca tối"
-            trend={label === "Đơn bị trễ" ? "warning" : "up"}
-            icon={Icon as typeof CircleDollarSign}
+          { label: "Đơn đang xử lý", value: "42", palette: KPI_PALETTES.primary, isUp: true, trend: "Đang xử lý" },
+          { label: "Đơn bị trễ", value: "5", palette: KPI_PALETTES.warning, isUp: false, trend: "Cần chú ý" },
+          { label: "TG nấu trung bình", value: "13.8 phút", palette: KPI_PALETTES.success, isUp: true, trend: "Ổn định" },
+          { label: "Trạm quá tải", value: "2", palette: KPI_PALETTES.danger, isUp: false, trend: "Quá tải" },
+        ].map((item) => (
+          <MetricSparklineCard
+            key={item.label}
+            label={item.label}
+            value={item.value}
+            trend={item.trend}
+            isUp={item.isUp}
+            subtext="Ca tối"
+            palette={item.palette}
           />
         ))}
       </div>
@@ -2027,16 +2066,22 @@ export function FoodCostOverviewPage() {
     >
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {overview.kpis.map((kpi, index) => {
-          const Icon = [Scale, CircleDollarSign, Trash2, AlertTriangle][index] || Calculator;
+          const palette = [
+            KPI_PALETTES.primary,
+            KPI_PALETTES.success,
+            KPI_PALETTES.warning,
+            KPI_PALETTES.danger,
+          ][index] || KPI_PALETTES.primary;
           return (
-          <KpiCard
-            key={kpi.label}
-            label={kpi.label}
-            value={kpi.value}
-            helper={kpi.helper}
-            trend={kpi.tone === "good" ? "down" : "warning"}
-            icon={Icon}
-          />
+            <MetricSparklineCard
+              key={kpi.label}
+              label={kpi.label}
+              value={kpi.value}
+              trend={kpi.tone === "good" ? "Ổn định" : "Theo dõi"}
+              isUp={kpi.tone === "good"}
+              subtext={kpi.helper}
+              palette={palette}
+            />
           );
         })}
       </div>
@@ -2492,18 +2537,19 @@ export function VarianceAnalysisPage() {
     <PageShell title="Phân tích chênh lệch">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          ["Tổng chênh lệch", formatVnd(totalVariance), AlertTriangle],
-          ["Mức nghiêm trọng", formatVnd(criticalVariance), Check],
-          ["Số nguyên liệu lệch", String(varianceRows.length), AlertTriangle],
-          ["Lệch lớn nhất", `${formatNumber(largestVariance?.variance_percent || 0)}%`, Scale],
-        ].map(([label, value, Icon]) => (
-          <KpiCard
-            key={label as string}
-            label={label as string}
-            value={value as string}
-            helper={largestVariance?.ingredient || "Dữ liệu hiện tại"}
-            trend={totalVariance > 0 ? "warning" : "up"}
-            icon={Icon as typeof CircleDollarSign}
+          { label: "Tổng chênh lệch", value: formatVnd(totalVariance), palette: KPI_PALETTES.danger, isUp: totalVariance === 0, trend: "Chênh lệch" },
+          { label: "Mức nghiêm trọng", value: formatVnd(criticalVariance), palette: KPI_PALETTES.warning, isUp: criticalVariance === 0, trend: "Nghiêm trọng" },
+          { label: "Số nguyên liệu lệch", value: String(varianceRows.length), palette: KPI_PALETTES.primary, isUp: varianceRows.length === 0, trend: `${varianceRows.length} mục` },
+          { label: "Lệch lớn nhất", value: `${formatNumber(largestVariance?.variance_percent || 0)}%`, palette: KPI_PALETTES.info, isUp: false, trend: "Cao nhất" },
+        ].map((item) => (
+          <MetricSparklineCard
+            key={item.label}
+            label={item.label}
+            value={item.value}
+            trend={item.trend}
+            isUp={item.isUp}
+            subtext={largestVariance?.ingredient || "Dữ liệu hiện tại"}
+            palette={item.palette}
           />
         ))}
       </div>
@@ -2891,6 +2937,7 @@ function staffPermissionTag(staff: AdminStaffDto) {
   if (staff.permissions.includes("accounting.view")) return "Kế toán";
   if (staff.permissions.includes("inventory.manage")) return "Kho";
   if (staff.permissions.includes("kitchen.manage") || staff.permissions.includes("kitchen.use")) return "Bếp";
+  if (staff.permissions.includes("system.staff.access") && !staff.permissions.includes("system.pos.access")) return "Phục vụ";
   if (staff.permissions.includes("pos.manage") || staff.permissions.includes("pos.view")) return "POS";
   return "Chưa phân quyền";
 }
@@ -2903,9 +2950,9 @@ function staffActivityMeta(staff: AdminStaffDto) {
     return { label: "Ít hoạt động", className: "badge-warning" };
   }
   if (staff.activity_status === "inactive") {
-    return { label: "Vô hiệu hóa", className: "badge-neutral" };
+    return { label: "Vô hiệu hóa", className: "bg-slate-200 text-slate-900" };
   }
-  return { label: "Không hoạt động", className: "badge-neutral" };
+  return { label: "Không hoạt động", className: "bg-slate-200 text-slate-900" };
 }
 
 function formatStaffActivityDate(value: string | null) {
@@ -3387,21 +3434,30 @@ export function StaffRolesPage() {
     >
       {activeTab === "internal" ? (
         <>
-          <div className="grid gap-4 md:grid-cols-3">
-            <MetricCard
+          <div className="grid gap-4 sm:grid-cols-3">
+            <MetricSparklineCard
               label="Tổng nhân sự"
-              value={internalStaff.length}
-              tone="primary"
+              value={String(internalStaff.length)}
+              trend={`${internalStaff.length} tài khoản`}
+              isUp={true}
+              subtext="Nhân sự nội bộ"
+              palette={KPI_PALETTES.primary}
             />
-            <MetricCard
+            <MetricSparklineCard
               label="Đang hoạt động"
-              value={activeInternalStaffCount}
-              tone="success"
+              value={String(activeInternalStaffCount)}
+              trend={`${activeInternalStaffCount} trực tuyến`}
+              isUp={true}
+              subtext="Đang được cấp quyền"
+              palette={KPI_PALETTES.success}
             />
-            <MetricCard
+            <MetricSparklineCard
               label="Vô hiệu hóa"
-              value={disabledInternalStaffCount}
-              tone="danger"
+              value={String(disabledInternalStaffCount)}
+              trend={disabledInternalStaffCount > 0 ? "Đã khóa" : "0 tài khoản"}
+              isUp={disabledInternalStaffCount === 0}
+              subtext="Ngừng truy cập"
+              palette={KPI_PALETTES.danger}
             />
           </div>
           <Card>
@@ -3457,7 +3513,9 @@ export function StaffRolesPage() {
                   <p className="font-semibold">{staff.role_label}</p>
                 </td>
                 <td className="px-5 py-4">
-                  <span className="badge badge-neutral">{staffPermissionTag(staff)}</span>
+                  <span className="inline-flex items-center rounded-[6px] bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                    {staffPermissionTag(staff)}
+                  </span>
                 </td>
                 <td className="px-5 py-4 font-medium text-on-surface-variant">
                   {formatStaffActivityDate(staff.last_activity_at)}
@@ -3528,30 +3586,30 @@ export function StaffRolesPage() {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Card className="p-4">
-              <p className="text-xs font-bold text-on-surface-variant">
-                Tài khoản NCC
-              </p>
-              <p className="mt-2 text-2xl font-extrabold text-on-surface">
-                {supplierAccounts.length}
-              </p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-xs font-bold text-on-surface-variant">
-                Đang hoạt động
-              </p>
-              <p className="mt-2 text-2xl font-extrabold text-on-surface">
-                {activeSupplierAccountCount}
-              </p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-xs font-bold text-on-surface-variant">
-                Nhà cung cấp
-              </p>
-              <p className="mt-2 text-2xl font-extrabold text-on-surface">
-                {suppliers.length}
-              </p>
-            </Card>
+            <MetricSparklineCard
+              label="Tài khoản NCC"
+              value={String(supplierAccounts.length)}
+              trend={`${supplierAccounts.length} tài khoản`}
+              isUp={true}
+              subtext="Cổng nhà cung cấp"
+              palette={KPI_PALETTES.primary}
+            />
+            <MetricSparklineCard
+              label="Đang hoạt động"
+              value={String(activeSupplierAccountCount)}
+              trend={`${activeSupplierAccountCount} hoạt động`}
+              isUp={true}
+              subtext="Đang kết nối"
+              palette={KPI_PALETTES.success}
+            />
+            <MetricSparklineCard
+              label="Nhà cung cấp"
+              value={String(suppliers.length)}
+              trend={`${suppliers.length} đối tác`}
+              isUp={true}
+              subtext="Danh mục NCC"
+              palette={KPI_PALETTES.info}
+            />
           </div>
 
           {isSupplierFormOpen && (
@@ -4148,6 +4206,7 @@ export function SettingsPage() {
     name: "",
     currency: "VND",
     timezone: "Asia/Bangkok",
+    target_food_cost_percent: "30",
   });
   const [loadedBranchId, setLoadedBranchId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -4158,15 +4217,37 @@ export function SettingsPage() {
       name: branch.name,
       currency: branch.currency,
       timezone: branch.timezone,
+      target_food_cost_percent: String(branch.target_food_cost_percent ?? 30),
     });
     setLoadedBranchId(branch.id);
   }, [branch, loadedBranchId]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.hash !== "#food-cost-target") return;
+    const input = document.getElementById("food-cost-target");
+    if (input instanceof HTMLInputElement) {
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+      input.focus();
+      input.select();
+    }
+  }, [loadedBranchId]);
+
   async function handleSaveSettings(event: React.FormEvent) {
     event.preventDefault();
+    const targetValue = Number(form.target_food_cost_percent);
+    if (!Number.isFinite(targetValue) || targetValue < 1 || targetValue > 100) {
+      toast.error("Mục tiêu Food Cost mặc định phải nằm trong khoảng 1% - 100%.");
+      return;
+    }
     setIsSaving(true);
     try {
-      await updateAdminBranchSettings(form);
+      await updateAdminBranchSettings({
+        name: form.name,
+        currency: form.currency,
+        timezone: form.timezone,
+        target_food_cost_percent: targetValue,
+      });
       await reload();
       toast.success("Đã cập nhật cấu hình chi nhánh.");
     } finally {
@@ -4231,7 +4312,28 @@ export function SettingsPage() {
                     timezone: event.target.value,
                   }))
                 }
-                className="mt-2 h-11 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-semibold text-on-surface"
+                className="mt-2 h-11 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-sm font-semibold text-on-surface"
+              />
+            </label>
+            <label className="block">
+              <span className="text-sm font-bold text-on-surface">
+                Mục tiêu Food Cost mặc định (%)
+              </span>
+              <input
+                id="food-cost-target"
+                required
+                type="number"
+                min={1}
+                max={100}
+                step="0.5"
+                value={form.target_food_cost_percent}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    target_food_cost_percent: event.target.value,
+                  }))
+                }
+                className="mt-2 h-11 w-full rounded-[6px] border border-outline-variant bg-surface-container-lowest px-3 text-sm font-semibold text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
             </label>
           </div>

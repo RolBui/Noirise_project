@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { AccountMenu } from "@kitchenflow/ui";
+import { AccountMenu } from "@noirise/ui";
 import {
   AlignLeft,
   Building2,

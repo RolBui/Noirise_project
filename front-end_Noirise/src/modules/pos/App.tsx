@@ -9,7 +9,7 @@ import {
   SelectInput,
   TextAreaInput,
   TextInput,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import { toast } from "react-toastify";
 import {
   CheckCircle2,

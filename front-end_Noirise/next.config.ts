@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  transpilePackages: ["@kitchenflow/ui"],
+  transpilePackages: ["@noirise/ui"],
   async rewrites() {
     const apiTarget = process.env.API_INTERNAL_URL;
     if (!apiTarget) {

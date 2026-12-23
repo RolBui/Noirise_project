@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import "@kitchenflow/ui/styles.css";
+import "@noirise/ui/styles.css";
 import "react-toastify/dist/ReactToastify.css";
 import "../src/index.css";
 import "../src/modules/pos/index.css";

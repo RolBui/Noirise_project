@@ -14,7 +14,7 @@ import {
   Switch,
   StatusBadge,
   TextInput,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import { toast } from "react-toastify";
 import { useAuth } from "../lib/auth";
 import { useClientPagination } from "../lib/pagination";

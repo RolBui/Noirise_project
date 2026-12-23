@@ -13,7 +13,7 @@ import {
   PageShell,
   Panel,
   TextInput,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 
 export interface TerminalConfig {
   printerPaperSize: "80mm" | "58mm";

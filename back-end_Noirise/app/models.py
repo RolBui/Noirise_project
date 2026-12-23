@@ -21,6 +21,7 @@ class Branch(Base):
     code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     currency: Mapped[str] = mapped_column(String(12), default="VND")
     timezone: Mapped[str] = mapped_column(String(80), default="Asia/Bangkok")
+    target_food_cost_percent: Mapped[float] = mapped_column(Float, default=30.0)
 
 
 class DiningArea(Base):

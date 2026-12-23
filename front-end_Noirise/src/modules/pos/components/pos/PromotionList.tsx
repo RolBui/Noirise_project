@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Calendar, Coins, Gift, Percent, Ticket, Utensils, X } from "lucide-react";
-import { ListToolbar, PageShell, Panel } from "@kitchenflow/ui";
+import { ListToolbar, PageShell, Panel } from "@noirise/ui";
 import type { PosPromotion } from "../../api";
 
 export type PromotionItem = PosPromotion;

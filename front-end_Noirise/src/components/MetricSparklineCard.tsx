@@ -1,15 +1,23 @@
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 
-interface SparklinePalette {
+export interface SparklinePalette {
   stroke: string;
   fill: string;
 }
 
+export const KPI_PALETTES = {
+  primary: { stroke: "#5865e8", fill: "rgba(88, 101, 232, 0.14)" },
+  success: { stroke: "#10b981", fill: "rgba(16, 185, 129, 0.14)" },
+  warning: { stroke: "#f59e0b", fill: "rgba(245, 158, 11, 0.14)" },
+  danger: { stroke: "#ef4444", fill: "rgba(239, 68, 68, 0.14)" },
+  info: { stroke: "#3b82f6", fill: "rgba(59, 130, 246, 0.14)" },
+} as const satisfies Record<string, SparklinePalette>;
+
 interface MetricSparklineCardProps {
   label: string;
   value: string;
-  trend: string;
-  isUp: boolean;
+  trend?: string;
+  isUp?: boolean;
   subtext?: string;
   sparkline?: number[];
   palette: SparklinePalette;
@@ -62,7 +70,7 @@ function MetricSparkline({
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      className="h-14 w-32 shrink-0"
+      className="h-12 w-20 shrink-0"
       aria-hidden="true"
     >
       <path d={areaPath} fill={fill} />
@@ -82,43 +90,56 @@ export function MetricSparklineCard({
   label,
   value,
   trend,
-  isUp,
+  isUp = true,
   subtext,
   sparkline,
   palette,
 }: MetricSparklineCardProps) {
   const TrendIcon = isUp ? ArrowUpRight : ArrowDownRight;
+  const numericFallback = Number(String(value).replace(/[^\d.-]/g, "")) || 0;
   const values =
     sparkline && sparkline.length >= 2
       ? sparkline
-      : [Number(value) || 0, Number(value) || 0];
+      : [numericFallback, numericFallback];
 
   return (
-    <div className="bg-surface-container-lowest rounded-lg p-4 border border-surface-variant shadow-(--shadow-level-1) flex flex-col justify-between min-h-33">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-on-surface font-semibold text-xs truncate">
+    <div className="bg-surface-container-lowest rounded-[6px] p-4 border border-surface-variant shadow-(--shadow-level-1) flex flex-col justify-between min-h-[132px]">
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="min-w-0 flex-1">
+          <p
+            className="text-on-surface font-semibold text-sm leading-snug line-clamp-2"
+            title={label}
+          >
             {label}
           </p>
-          <p className="text-xl font-bold text-on-surface mt-2">{value}</p>
+          <p
+            className="text-xl font-bold text-on-surface mt-1.5 truncate"
+            title={value}
+          >
+            {value}
+          </p>
         </div>
         <MetricSparkline values={values} {...palette} />
       </div>
-      <div className="flex items-center gap-2 mt-3">
-        <div
-          className={`flex items-center gap-1 text-xs font-semibold tracking-wide ${
-            isUp ? "text-emerald-500" : "text-red-500"
-          }`}
-        >
-          <TrendIcon className="w-3.5 h-3.5" />
-          {trend}
+      {(trend || subtext) && (
+        <div className="flex items-center gap-2 mt-3">
+          {trend && (
+            <div
+              className={`flex items-center gap-1 text-xs font-semibold tracking-wide shrink-0 ${
+                isUp ? "text-emerald-600" : "text-red-600"
+              }`}
+            >
+              <TrendIcon className="w-3.5 h-3.5" />
+              {trend}
+            </div>
+          )}
+          {subtext && (
+            <span className="text-xs text-on-surface-variant font-medium truncate">
+              {subtext}
+            </span>
+          )}
         </div>
-        {subtext && (
-          <span className="text-xs text-on-surface-variant font-medium truncate">
-            {subtext}
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 }

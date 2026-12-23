@@ -12,6 +12,7 @@ from app.api.routes import (
     ingredients,
     inventory,
     kitchen,
+    ml,
     payments,
     purchase_orders,
     promotions,
@@ -116,5 +117,11 @@ api_router.include_router(
     assistant.router,
     prefix="/assistant",
     tags=["assistant"],
+    dependencies=internal_dependencies,
+)
+api_router.include_router(
+    ml.router,
+    prefix="/ml",
+    tags=["ml"],
     dependencies=internal_dependencies,
 )

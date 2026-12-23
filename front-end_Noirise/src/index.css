@@ -21,11 +21,11 @@
   --color-error-container: #ffdad6;
   --color-on-error-container: #93000a;
 
-  --color-success: #10b981;
+  --color-success: #16a34a;
   --color-on-success: #ffffff;
 
   --color-background: #f3f6f9;
-  --color-on-background: #1b1b20;
+  --color-on-background: #111827;
 
   --color-surface: #fbf8ff;
   --color-surface-dim: #dbd9e0;
@@ -36,9 +36,9 @@
   --color-surface-container-high: #e9e7ee;
   --color-surface-container-highest: #e4e1e8;
 
-  --color-on-surface: #1b1b20;
-  --color-on-surface-variant: #454651;
-  --color-outline: #767682;
+  --color-on-surface: #111827;
+  --color-on-surface-variant: #1f2937;
+  --color-outline: #374151;
   --color-outline-variant: #e2e8f0;
   --color-surface-variant: #f1f5f9;
 
@@ -394,6 +394,24 @@
   box-shadow: none;
 }
 
+.kf-login-form .kf-login-input,
+.kf-login-form input:not([type="checkbox"]):not([type="radio"]) {
+  font-size: 15px !important;
+}
+
+.kf-login-form .kf-login-input::placeholder,
+.kf-login-form input::placeholder {
+  font-size: 13px !important;
+  color: #98a1ae;
+  font-weight: 400;
+  opacity: 1;
+}
+
+.kf-login-form input[type="password"]::-ms-reveal,
+.kf-login-form input[type="password"]::-ms-clear {
+  display: none;
+}
+
 .login-password-wrap {
   position: relative;
 }
@@ -613,8 +631,8 @@ label.bg-primary[aria-disabled="true"] {
   }
 
   .badge-success {
-    background: #dcfce7;
-    color: #166534;
+    background: #16a34a;
+    color: #ffffff;
   }
 
   .badge-destructive {
@@ -676,13 +694,18 @@ label.bg-primary[aria-disabled="true"] {
   border: 1px solid var(--color-outline-variant);
   background: var(--color-surface-container-lowest);
   color: var(--color-on-surface);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    0 2px 6px rgba(15, 23, 42, 0.05);
   font-size: 0.9375rem;
   font-weight: 500;
   padding: 16px 18px;
 }
 
-.Toastify__toast-icon { width: 27px; margin-inline-end: 12px; }
+.Toastify__toast-icon {
+  width: 27px;
+  margin-inline-end: 12px;
+}
 
 .Toastify__close-button {
   color: var(--color-outline);
@@ -775,6 +798,12 @@ select::placeholder,
 .kf-search-field input::placeholder {
   font-size: 12px !important;
   font-weight: 400 !important;
-  color: #9aa0ad !important;
+  color: #4b5563 !important;
   opacity: 1;
+}
+
+@media (min-width: 768px) {
+  .admin-main-shell {
+    margin-left: var(--admin-sidebar-w, 240px);
+  }
 }

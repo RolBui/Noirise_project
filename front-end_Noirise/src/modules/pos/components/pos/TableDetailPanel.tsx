@@ -16,7 +16,7 @@ import {
   UtensilsCrossed,
   X,
 } from "lucide-react";
-import { ActionButton } from "@kitchenflow/ui";
+import { ActionButton } from "@noirise/ui";
 import {
   getTableHistory,
   type PosDiningTable,

@@ -11,7 +11,7 @@ import {
   IconButton,
   LoginShell,
   TextInput,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import { useAuth } from "../lib/auth";
 import { postLoginDestination } from "../lib/workspaces";
 

@@ -7,7 +7,7 @@ import {
   SelectInput,
   TextAreaInput,
   TextInput,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import {
   ArrowRightLeft,
   ChevronDown,

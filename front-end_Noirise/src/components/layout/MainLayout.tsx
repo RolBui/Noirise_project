@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import type React from "react";
 import type { ReactNode } from "react";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
@@ -35,9 +36,12 @@ export default function MainLayout({ children }: { children: ReactNode }) {
         onMobileClose={() => setIsMobileSidebarOpen(false)}
       />
       <div
-        className={`flex min-h-0 min-w-0 flex-1 flex-col transition-[margin] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)] ${
-          isSidebarPinned ? "md:ml-[260px]" : "md:ml-[88px]"
-        }`}
+        className="admin-main-shell flex min-h-0 min-w-0 flex-1 flex-col transition-[margin] duration-250 ease-[cubic-bezier(0.4,0,0.2,1)]"
+        style={
+          {
+            "--admin-sidebar-w": isSidebarPinned ? "240px" : "84px",
+          } as React.CSSProperties
+        }
       >
         <Header
           isPinned={isSidebarPinned}

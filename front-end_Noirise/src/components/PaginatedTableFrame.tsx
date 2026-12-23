@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { DataTableFrame } from "@kitchenflow/ui";
+import { DataTableFrame } from "@noirise/ui";
 import { cn } from "@/src/lib/utils";
 import { Pagination } from "@/src/components/ui/app-pagination";
 

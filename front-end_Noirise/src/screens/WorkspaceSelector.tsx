@@ -11,7 +11,7 @@ import {
   Smartphone,
   Warehouse,
 } from "lucide-react";
-import { ActionButton, PageShell, Panel, PanelHeader } from "@kitchenflow/ui";
+import { ActionButton, PageShell, Panel, PanelHeader } from "@noirise/ui";
 import { useAuth } from "../lib/auth";
 import { accessibleWorkspaces, type WorkspaceId } from "../lib/workspaces";
 
@@ -38,7 +38,6 @@ export function WorkspaceSelector() {
       <PageShell
         className="workspace-selector-shell"
         title="Chọn hệ thống làm việc"
-        description={`Xin chào ${user?.fullName || "bạn"}. Chọn khu vực phù hợp với công việc hiện tại.`}
         actions={
           <ActionButton type="button" variant="secondary" onClick={() => void handleLogout()}>
             <LogOut className="h-4 w-4" />
@@ -50,7 +49,6 @@ export function WorkspaceSelector() {
           <PanelHeader
             icon={LayoutDashboard}
             title="Hệ thống được cấp quyền"
-            subtitle="Chỉ những khu vực được phân quyền mới hiển thị và có thể truy cập."
           />
 
           {workspaces.length ? (

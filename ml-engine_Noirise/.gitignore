@@ -1,0 +1,9 @@
+artifacts/
+data/*.csv
+data/*.parquet
+data/*.joblib
+.env
+__pycache__/
+*.py[cod]
+.venv/
+venv/

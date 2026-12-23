@@ -26,8 +26,8 @@ for (const service of services) {
     errors.push(`${service}: missing package.json`);
   } else {
     const packageJson = JSON.parse(readFileSync(packagePath, "utf8"));
-    if (packageJson.dependencies?.["@kitchenflow/ui"] !== "*") {
-      errors.push(`${service}: @kitchenflow/ui workspace dependency is missing`);
+    if (packageJson.dependencies?.["@noirise/ui"] !== "*") {
+      errors.push(`${service}: @noirise/ui workspace dependency is missing`);
     }
     if (!packageJson.dependencies?.next) {
       errors.push(`${service}: Next.js dependency is missing`);
@@ -42,7 +42,7 @@ for (const service of services) {
     errors.push(`${service}: missing app/layout.tsx`);
   } else {
     const layoutSource = readFileSync(layoutPath, "utf8");
-    const sharedStyleIndex = layoutSource.indexOf('import "@kitchenflow/ui/styles.css"');
+    const sharedStyleIndex = layoutSource.indexOf('import "@noirise/ui/styles.css"');
     const localStyleIndex = layoutSource.indexOf('src/index.css"');
     if (sharedStyleIndex < 0) {
       errors.push(`${service}: shared UI styles are not imported before local styles`);
@@ -68,7 +68,7 @@ for (const service of services) {
       for (const name of sharedComponentNames) {
         const duplicate = new RegExp(`(?:function|const)\\s+${name}\\b`);
         if (duplicate.test(source)) {
-          errors.push(`${service}: ${name} is redefined in ${file.slice(root.length + 1)}; use @kitchenflow/ui`);
+          errors.push(`${service}: ${name} is redefined in ${file.slice(root.length + 1)}; use @noirise/ui`);
         }
       }
     }
@@ -76,7 +76,7 @@ for (const service of services) {
 }
 
 if (!existsSync(join(root, "front-end_Noirise", "foundation", "packages", "ui", "src", "index.ts"))) {
-  errors.push("foundation: @kitchenflow/ui package is missing");
+  errors.push("foundation: @noirise/ui package is missing");
 }
 
 if (errors.length) {

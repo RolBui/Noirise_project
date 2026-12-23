@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionButton, Field, Modal, TextInput } from "@kitchenflow/ui";
+import { ActionButton, Field, Modal, TextInput } from "@noirise/ui";
 import {
   CheckCircle2,
   ClipboardCheck,

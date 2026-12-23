@@ -15,7 +15,7 @@ import {
   ActionButton,
   SelectInput,
   StatusBadge,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import { type CartLineItem } from "./OrderItem";
 import { useClientPagination } from "@/src/lib/pagination";
 import { Pagination } from "@/src/components/ui/app-pagination";

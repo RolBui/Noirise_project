@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.core.auth import AuthenticatedUser, require_permission
 from app.db.session import get_db
-from app.services import get_default_branch
+from app.services import get_default_branch, update_branch_target_food_cost
 
 
 router = APIRouter()
@@ -15,6 +15,7 @@ class BranchUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     currency: str = Field(min_length=3, max_length=12)
     timezone: str = Field(min_length=1, max_length=80)
+    target_food_cost_percent: float = Field(default=30.0, ge=1, le=100)
 
 
 def serialize_branch(branch: models.Branch) -> dict:
@@ -24,6 +25,7 @@ def serialize_branch(branch: models.Branch) -> dict:
         "code": branch.code,
         "currency": branch.currency,
         "timezone": branch.timezone,
+        "target_food_cost_percent": branch.target_food_cost_percent,
     }
 
 
@@ -56,7 +58,7 @@ def update_branch_settings(
     branch.name = payload.name.strip()
     branch.currency = payload.currency.strip().upper()
     branch.timezone = payload.timezone.strip()
-    db.add(branch)
+    update_branch_target_food_cost(db, branch, payload.target_food_cost_percent)
     db.commit()
     db.refresh(branch)
     return serialize_branch(branch)

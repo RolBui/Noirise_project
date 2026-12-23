@@ -21,11 +21,11 @@
   --color-error-container: #ffdad6;
   --color-on-error-container: #93000a;
 
-  --color-success: #10b981;
+  --color-success: #16a34a;
   --color-on-success: #ffffff;
 
   --color-background: #f3f6f9;
-  --color-on-background: #1b1b20;
+  --color-on-background: #111827;
 
   --color-surface: #fbf8ff;
   --color-surface-dim: #dbd9e0;
@@ -36,9 +36,9 @@
   --color-surface-container-high: #e9e7ee;
   --color-surface-container-highest: #e4e1e8;
 
-  --color-on-surface: #1b1b20;
-  --color-on-surface-variant: #454651;
-  --color-outline: #767682;
+  --color-on-surface: #111827;
+  --color-on-surface-variant: #1f2937;
+  --color-outline: #374151;
   --color-outline-variant: #e2e8f0;
   --color-surface-variant: #f1f5f9;
 
@@ -245,8 +245,11 @@ body {
 }
 
 @media (min-width: 768px) {
+  .inventory-main-shell {
+    margin-left: var(--inventory-sidebar-offset, 240px);
+  }
   .inventory-drawer {
-    left: var(--inventory-sidebar-offset, 260px);
+    left: var(--inventory-sidebar-offset, 240px);
   }
 }
 

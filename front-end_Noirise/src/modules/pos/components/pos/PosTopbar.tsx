@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AccountMenu } from "@kitchenflow/ui";
+import { AccountMenu } from "@noirise/ui";
 import {
   Search,
   FileText,

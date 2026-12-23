@@ -1,0 +1,13 @@
+# Driver PostgreSQL đồng bộ với back-end_Noirise (psycopg v3)
+sqlalchemy>=2.0,<3.0
+psycopg[binary]>=3.2,<4.0
+python-dotenv>=1.0,<2.0
+
+# Data & ML (100% open-source)
+pandas>=2.2,<3.0
+numpy>=1.26,<3.0
+scipy>=1.13,<2.0
+scikit-learn>=1.5,<2.0
+lightgbm>=4.5,<5.0
+pulp>=2.9,<3.0
+joblib>=1.4,<2.0

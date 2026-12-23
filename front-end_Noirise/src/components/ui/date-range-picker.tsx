@@ -13,6 +13,7 @@ interface DateRangePickerProps {
   value: DateRangeValue;
   onChange: (next: DateRangeValue) => void;
   className?: string;
+  variant?: "default" | "ghost";
 }
 
 const WEEKDAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -67,6 +68,7 @@ export function DateRangePicker({
   value,
   onChange,
   className,
+  variant = "default",
 }: DateRangePickerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -161,10 +163,15 @@ export function DateRangePicker({
         title={titleText}
         aria-label={titleText}
         className={cn(
-          "relative inline-flex h-[40px] w-[40px] min-h-0 items-center justify-center rounded-[6px] border p-0 transition-colors",
+          "relative inline-flex min-h-0 items-center justify-center rounded-[6px] p-0 transition-colors",
+          variant === "ghost" ? "h-8 w-8 border-0 bg-transparent" : "h-[40px] w-[40px] border",
           hasValue
-            ? "border-primary/50 bg-primary/10 text-primary"
-            : "border-outline-variant bg-surface text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface",
+            ? variant === "ghost"
+              ? "text-primary hover:bg-surface-container-low"
+              : "border-primary/50 bg-primary/10 text-primary"
+            : variant === "ghost"
+              ? "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
+              : "border-outline-variant bg-surface text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface",
         )}
       >
         <Calendar className="size-4 shrink-0" />

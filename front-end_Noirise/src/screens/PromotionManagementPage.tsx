@@ -12,7 +12,7 @@ import {
   SelectInput,
   TextAreaInput,
   TextInput,
-} from "@kitchenflow/ui";
+} from "@noirise/ui";
 import { CalendarClock, Gift, Minus, Plus, Tag, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { PaginatedTableFrame } from "@/src/components/PaginatedTableFrame";
@@ -22,9 +22,11 @@ import {
   createPromotion,
   deletePromotion,
   listMenuItems,
+  listMLComboSuggestions,
   listPromotions,
   updatePromotion,
   type MenuItemDto,
+  type MLComboSuggestionDto,
   type PromotionDto,
   type PromotionGiftItem,
   type PromotionPayload,
@@ -91,6 +93,7 @@ function statusMeta(status: PromotionDto["status"]) {
 export function PromotionManagementPage() {
   const [promotions, setPromotions] = useState<PromotionDto[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItemDto[]>([]);
+  const [comboSuggestions, setComboSuggestions] = useState<MLComboSuggestionDto[]>([]);
   const [selectedGiftMenuId, setSelectedGiftMenuId] = useState("");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -104,12 +107,14 @@ export function PromotionManagementPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [promoRows, menuRows] = await Promise.all([
+      const [promoRows, menuRows, suggestionRows] = await Promise.all([
         listPromotions(),
         listMenuItems(false).catch(() => [] as MenuItemDto[]),
+        listMLComboSuggestions().catch(() => [] as MLComboSuggestionDto[]),
       ]);
       setPromotions(promoRows);
       setMenuItems(menuRows);
+      setComboSuggestions(suggestionRows);
     }
     catch { toast.error("Không tải được chương trình khuyến mãi."); }
     finally { setLoading(false); }
@@ -237,6 +242,26 @@ export function PromotionManagementPage() {
     } finally { setSaving(false); }
   };
 
+  const applyComboSuggestion = (suggestion: MLComboSuggestionDto) => {
+    setEditing(null);
+    setSelectedGiftMenuId("");
+    const targetNames = suggestion.target_ingredients
+      .map((item) => item.ingredient_name)
+      .join(", ");
+    setForm({
+      ...emptyForm,
+      code: generatePromotionCode(),
+      name: suggestion.combo_title,
+      description: targetNames
+        ? `Gợi ý đẩy nguyên liệu cận date: ${targetNames}. Giá đề xuất ${formatVnd(suggestion.suggested_price)}.`
+        : `Giá đề xuất ${formatVnd(suggestion.suggested_price)}.`,
+      discount_type: "percentage",
+      discount_value: "15",
+      status: "draft",
+    });
+    setIsOpen(true);
+  };
+
   return (
     <PageShell
       title="Chương trình khuyến mãi"
@@ -246,6 +271,54 @@ export function PromotionManagementPage() {
         </ActionButton>
       }
     >
+      {comboSuggestions.length > 0 && (
+        <Panel className="mb-4 p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-on-surface">
+                Gợi ý xả hàng cận date
+              </h2>
+              <p className="text-xs text-on-surface-variant">
+                Đề xuất tự động từ các lô nguyên liệu sắp hết hạn trong kho.
+              </p>
+            </div>
+            <span className="rounded-[6px] bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">
+              {comboSuggestions.length} đề xuất
+            </span>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {comboSuggestions.map((suggestion) => (
+              <div
+                key={suggestion.id}
+                className="flex flex-col justify-between gap-2 rounded-[6px] border border-outline-variant bg-surface-container-lowest p-3"
+              >
+                <div>
+                  <p className="text-sm font-bold text-on-surface">
+                    {suggestion.combo_title}
+                  </p>
+                  <p className="mt-1 text-xs text-on-surface-variant">
+                    Nguyên liệu ưu tiên:{" "}
+                    {suggestion.target_ingredients
+                      .map((item) => item.ingredient_name)
+                      .join(", ") || "—"}
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-emerald-700">
+                    Giá gợi ý: {formatVnd(suggestion.suggested_price)} · Tránh hao hụt{" "}
+                    {formatVnd(suggestion.estimated_saved_waste_value)}
+                  </p>
+                </div>
+                <ActionButton
+                  type="button"
+                  onClick={() => applyComboSuggestion(suggestion)}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tạo từ gợi ý
+                </ActionButton>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
       <Panel>
         <div className="border-b border-outline-variant">
           <ListToolbar

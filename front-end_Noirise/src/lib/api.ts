@@ -271,6 +271,7 @@ export interface AdminBranchSettingsDto {
   code: string;
   currency: string;
   timezone: string;
+  target_food_cost_percent?: number;
 }
 
 export interface PromotionGiftItem {
@@ -426,6 +427,8 @@ export interface FoodCostVarianceDto {
   variance_qty: number;
   variance_percent: number;
   variance_cost: number;
+  theoretical_cost?: number;
+  last_recorded_at?: string | null;
   status: "critical" | "warning" | "healthy";
 }
 
@@ -454,6 +457,7 @@ export interface FoodCostOverviewDto {
     helper: string;
     tone: "good" | "warning" | "danger";
   }>;
+  default_target_food_cost_percent?: number;
   ingredients: IngredientDto[];
   category_food_cost: Array<{
     category: string;
@@ -461,6 +465,68 @@ export interface FoodCostOverviewDto {
   }>;
   variances: FoodCostVarianceDto[];
   recommendations: FoodCostRecommendationDto[];
+}
+
+export interface MLRunDto {
+  id: string;
+  branch_id: string;
+  run_mode: string;
+  model_version: string;
+  status: string;
+  tier_summary: Record<string, number>;
+  metrics: Record<string, number>;
+  started_at: string | null;
+  finished_at: string | null;
+  error_message: string | null;
+}
+
+export interface MLForecastDto {
+  ingredient_id: string;
+  ingredient_name: string;
+  horizon_days: number;
+  total_p10: number;
+  total_p50: number;
+  total_p90: number;
+  safety_stock: number;
+  recommended_order_qty: number;
+  tier_used: string;
+  model_version: string;
+  run_at: string | null;
+}
+
+export interface MLAnomalyAlertDto {
+  id: string;
+  ingredient_id: string;
+  ingredient_name: string;
+  detected_date: string | null;
+  theoretical_usage: number;
+  actual_usage: number;
+  variance_qty: number;
+  variance_cost: number;
+  anomaly_score: number;
+  z_score: number;
+  detector: string;
+  severity: "warning" | "critical" | string;
+  is_resolved: boolean;
+  model_version: string;
+  created_at: string | null;
+}
+
+export interface MLComboSuggestionDto {
+  id: string;
+  combo_title: string;
+  items: Array<{ menu_item_id: string; name: string; qty: number }>;
+  target_ingredients: Array<{
+    ingredient_id: string;
+    ingredient_name: string;
+    cleared_qty: number;
+  }>;
+  estimated_cost: number;
+  suggested_price: number;
+  estimated_saved_waste_value: number;
+  priority_rank: number;
+  model_version: string;
+  created_at: string | null;
 }
 
 export class ApiError extends Error {
@@ -685,6 +751,7 @@ export function updateAdminBranchSettings(payload: {
   name: string;
   currency: string;
   timezone: string;
+  target_food_cost_percent?: number;
 }) {
   return apiPatch<AdminBranchSettingsDto>("/admin/settings/branch", payload);
 }
@@ -755,8 +822,23 @@ export function getFoodCostOverview() {
   return apiGet<FoodCostOverviewDto>("/food-cost/overview");
 }
 
-export function listFoodCostVariances() {
-  return apiGet<FoodCostVarianceDto[]>("/food-cost/actual-vs-theoretical");
+export function updateFoodCostTarget(targetPercent: number) {
+  return apiPatch<{ target_food_cost_percent: number }>("/food-cost/target", {
+    target_food_cost_percent: targetPercent,
+  });
+}
+
+export function listFoodCostVariances(params?: {
+  dateFrom?: string | null;
+  dateTo?: string | null;
+}) {
+  const search = new URLSearchParams();
+  if (params?.dateFrom) search.set("date_from", params.dateFrom);
+  if (params?.dateTo) search.set("date_to", params.dateTo);
+  const queryString = search.toString();
+  return apiGet<FoodCostVarianceDto[]>(
+    `/food-cost/actual-vs-theoretical${queryString ? `?${queryString}` : ""}`,
+  );
 }
 
 export function listFoodCostAlerts() {
@@ -765,6 +847,22 @@ export function listFoodCostAlerts() {
 
 export function listFoodCostRecommendations() {
   return apiGet<FoodCostRecommendationDto[]>("/food-cost/recommendations");
+}
+
+export function getLatestMLRun() {
+  return apiGet<MLRunDto | null>("/ml/runs/latest");
+}
+
+export function listMLForecasts() {
+  return apiGet<MLForecastDto[]>("/ml/forecasts");
+}
+
+export function listMLAnomalies() {
+  return apiGet<MLAnomalyAlertDto[]>("/ml/anomalies");
+}
+
+export function listMLComboSuggestions() {
+  return apiGet<MLComboSuggestionDto[]>("/ml/combo-suggestions");
 }
 
 export function createSupplier(payload: SupplierCreatePayload) {
