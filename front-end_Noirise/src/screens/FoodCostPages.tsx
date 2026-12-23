@@ -87,15 +87,15 @@ import {
 } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useClientPagination } from "../lib/pagination";
-import { Pagination } from "@/src/components/ui/app-pagination";
+import { Pagination } from "../components/ui/app-pagination";
 import {
   DateRangePicker,
   type DateRangeValue,
-} from "@/src/components/ui/date-range-picker";
+} from "../components/ui/date-range-picker";
 import {
   KPI_PALETTES,
   MetricSparklineCard,
-} from "@/src/components/MetricSparklineCard";
+} from "../components/MetricSparklineCard";
 import {
   Area,
   AreaChart,

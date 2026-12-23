@@ -32,11 +32,11 @@ import {
   TextInput,
   Toast,
 } from "@noirise/ui";
-import { Pagination } from "@/src/components/ui/app-pagination";
+import { Pagination } from "../../components/ui/app-pagination";
 import {
   DateRangePicker,
   type DateRangeValue,
-} from "@/src/components/ui/date-range-picker";
+} from "../../components/ui/date-range-picker";
 import {
   AlignLeft,
   AlertTriangle,
@@ -89,8 +89,8 @@ import {
 import {
   KPI_PALETTES,
   MetricSparklineCard,
-} from "@/src/components/MetricSparklineCard";
-import { listMLForecasts, type MLForecastDto } from "@/src/lib/api";
+} from "../../components/MetricSparklineCard";
+import { listMLForecasts, type MLForecastDto } from "../../lib/api";
 import {
   Area,
   AreaChart,

@@ -17,12 +17,12 @@ import {
   StatusBadge,
 } from "@noirise/ui";
 import { type CartLineItem } from "./OrderItem";
-import { useClientPagination } from "@/src/lib/pagination";
-import { Pagination } from "@/src/components/ui/app-pagination";
+import { useClientPagination } from "../../../../lib/pagination";
+import { Pagination } from "../../../../components/ui/app-pagination";
 import {
   DateRangePicker,
   type DateRangeValue,
-} from "@/src/components/ui/date-range-picker";
+} from "../../../../components/ui/date-range-picker";
 
 export interface CompletedOrder {
   id: string;

@@ -643,7 +643,7 @@ export function cancelSepayPayment(orderId: string) {
     method: "POST",
   });
 }
-import { API_BASE_URL, resolveMediaUrl } from "@/src/shared/api/config";
+import { API_BASE_URL, resolveMediaUrl } from "../../shared/api/config";
 
-export { API_BASE_URL, resolveMediaUrl } from "@/src/shared/api/config";
+export { API_BASE_URL, resolveMediaUrl } from "../../shared/api/config";
 

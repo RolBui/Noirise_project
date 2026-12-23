@@ -2,8 +2,8 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { RequireAuthenticated, useAuth } from "@/src/lib/auth";
-import { accessibleWorkspaces } from "@/src/lib/workspaces";
+import { RequireAuthenticated, useAuth } from "../src/lib/auth";
+import { accessibleWorkspaces } from "../src/lib/workspaces";
 
 function WorkspaceEntry() {
   const { user } = useAuth();

@@ -1,4 +1,4 @@
-import { Pagination } from "@/src/components/ui/app-pagination";
+import { Pagination } from "./ui/app-pagination";
 
 interface PaginationBarProps {
   page: number;

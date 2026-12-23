@@ -15,8 +15,8 @@ import {
 } from "@noirise/ui";
 import { CalendarClock, Gift, Minus, Plus, Tag, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
-import { PaginatedTableFrame } from "@/src/components/PaginatedTableFrame";
-import { TableRowActions } from "@/src/components/TableRowActions";
+import { PaginatedTableFrame } from "../components/PaginatedTableFrame";
+import { TableRowActions } from "../components/TableRowActions";
 import { useClientPagination } from "../lib/pagination";
 import {
   createPromotion,

@@ -18,9 +18,9 @@ import {
 import { toast } from "react-toastify";
 import { useAuth } from "../lib/auth";
 import { useClientPagination } from "../lib/pagination";
-import { Pagination } from "@/src/components/ui/app-pagination";
-import { PaginatedTableFrame } from "@/src/components/PaginatedTableFrame";
-import { TableRowActions } from "@/src/components/TableRowActions";
+import { Pagination } from "../components/ui/app-pagination";
+import { PaginatedTableFrame } from "../components/PaginatedTableFrame";
+import { TableRowActions } from "../components/TableRowActions";
 import {
   Armchair,
   Check,

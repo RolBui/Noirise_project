@@ -2,8 +2,8 @@
 
 import type { ReactNode } from "react";
 import { DataTableFrame } from "@noirise/ui";
-import { cn } from "@/src/lib/utils";
-import { Pagination } from "@/src/components/ui/app-pagination";
+import { cn } from "../lib/utils";
+import { Pagination } from "./ui/app-pagination";
 
 interface PaginatedTableFrameProps {
   children: ReactNode;

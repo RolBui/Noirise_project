@@ -20,12 +20,12 @@ import Link from "next/link";
 import {
   KPI_PALETTES,
   MetricSparklineCard,
-} from "@/src/components/MetricSparklineCard";
+} from "../components/MetricSparklineCard";
 import {
   DateRangePicker,
   type DateRangeValue,
-} from "@/src/components/ui/date-range-picker";
-import { Pagination } from "@/src/components/ui/app-pagination";
+} from "../components/ui/date-range-picker";
+import { Pagination } from "../components/ui/app-pagination";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import {

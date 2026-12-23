@@ -181,7 +181,7 @@ export function createKitchenTicket(payload: {
     body: JSON.stringify(payload),
   });
 }
-import { API_BASE_URL } from "@/src/shared/api/config";
+import { API_BASE_URL } from "../../shared/api/config";
 
-export { API_BASE_URL } from "@/src/shared/api/config";
+export { API_BASE_URL } from "../../shared/api/config";
 

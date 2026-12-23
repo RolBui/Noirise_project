@@ -7,7 +7,9 @@
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build --webpack",
     "start": "next start --hostname 0.0.0.0",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@noirise/ui": "*",
@@ -21,5 +23,8 @@
     "react-toastify": "^11.1.0",
     "recharts": "^3.8.1",
     "tailwind-merge": "^3.5.0"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
   }
 }

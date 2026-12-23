@@ -10,7 +10,7 @@ import {
   SidebarItem,
   SidebarSection,
   SidebarShell,
-} from "@/src/components/layout/SidebarShell";
+} from "../../../../components/layout/SidebarShell";
 
 export type NavTab = "menus" | "tables" | "history" | "promotion" | "settings";
 

@@ -1,0 +1,63 @@
+name: Noirise CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  frontend:
+    name: Frontend Check & Build
+    runs-on: ubuntu-latest
+    env:
+      API_INTERNAL_URL: https://api.rolbui.ap.vn
+      NEXT_PUBLIC_API_BASE_URL: /api
+      NEXT_PUBLIC_DEMO_MODE: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check (lint)
+        run: npm run lint
+
+      - name: Frontend unit tests (Vitest)
+        run: npm run test:frontend
+
+      - name: UI consistency check
+        run: npm run check:ui
+
+      - name: Production build (Next.js webpack)
+        run: npm run build
+
+  backend:
+    name: Backend Tests & ML Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: back-end_Noirise/requirements.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install -r back-end_Noirise/requirements.txt
+
+      - name: Compile backend, scripts, and ml-engine
+        run: python -m compileall -q back-end_Noirise/app back-end_Noirise/tests scripts ml-engine_Noirise/src ml-engine_Noirise/scripts
+
+      - name: Run backend automated tests
+        run: python scripts/run_backend_tests.py

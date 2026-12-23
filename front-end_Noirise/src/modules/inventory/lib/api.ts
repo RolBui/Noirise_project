@@ -1,6 +1,6 @@
-import { API_BASE_URL } from "@/src/shared/api/config";
+import { API_BASE_URL } from "../../../shared/api/config";
 
-export { API_BASE_URL } from "@/src/shared/api/config";
+export { API_BASE_URL } from "../../../shared/api/config";
 
 const ACCESS_TOKEN_STORAGE_KEY = "noirise-access-token";
 const AUTH_UNAUTHORIZED_EVENT = "noirise:auth-unauthorized";
