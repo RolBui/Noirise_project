@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -13,7 +14,11 @@ from app.core.auth import (
     role_permissions,
 )
 from app.db.session import get_db
-from app.media_service import MediaStorageUnavailable, upload_menu_image
+from app.media_service import (
+    MediaStorageUnavailable,
+    create_menu_image_upload_signature,
+    upload_menu_image,
+)
 from app.services import get_default_branch
 from app.table_service import default_table_dimensions, next_auto_table_position
 
@@ -555,6 +560,21 @@ def list_menu_items(
     return [serialize_menu_item(item, routes.get(item.id)) for item in items]
 
 
+@router.post("/menu-items/images/sign")
+def sign_menu_item_image_upload(
+    context: AuthenticatedUser = Depends(
+        require_any_permission("menu.manage")
+    ),
+) -> dict:
+    try:
+        return create_menu_image_upload_signature()
+    except MediaStorageUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Image storage is unavailable. Configure Cloudinary on the API server.",
+        ) from exc
+
+
 @router.post("/menu-items/images", status_code=201)
 async def upload_menu_item_image(
     image: UploadFile = File(...),
@@ -574,7 +594,8 @@ async def upload_menu_item_image(
         raise HTTPException(status_code=422, detail="Menu image is empty.")
 
     try:
-        return {"image_url": upload_menu_image(contents)}
+        image_url = await run_in_threadpool(upload_menu_image, contents)
+        return {"image_url": image_url}
     except MediaStorageUnavailable as exc:
         raise HTTPException(
             status_code=503,

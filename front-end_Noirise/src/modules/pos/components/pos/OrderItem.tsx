@@ -31,7 +31,7 @@ export const OrderItem: React.FC<OrderItemProps> = ({
     }).format(val);
   };
 
-  const mediaUrl = resolveMediaUrl(item.product.image_url);
+  const mediaUrl = resolveMediaUrl(item.product.image_url, { width: 160 });
 
   return (
     <div className="pos-order-item-card">
@@ -40,6 +40,8 @@ export const OrderItem: React.FC<OrderItemProps> = ({
           <img
             src={mediaUrl}
             alt={item.product.name}
+            loading="lazy"
+            decoding="async"
             onError={() => setImgError(true)}
             className="pos-order-item-img"
           />

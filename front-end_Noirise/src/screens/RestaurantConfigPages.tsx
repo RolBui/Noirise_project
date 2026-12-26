@@ -363,8 +363,11 @@ export function MenuCatalogPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [menuRows, categoryRows] = await Promise.all([listMenuItems(true), listMenuCategories(true)]);
-      const stationRows = canManageMenu ? await listKitchenStations(true) : [];
+      const [menuRows, categoryRows, stationRows] = await Promise.all([
+        listMenuItems(true),
+        listMenuCategories(true),
+        canManageMenu ? listKitchenStations(true) : Promise.resolve([]),
+      ]);
       setItems(menuRows);
       setStations(stationRows.filter((station) => station.station_type !== "expo"));
       setCategories(categoryRows);
@@ -507,10 +510,18 @@ export function MenuCatalogPage() {
     try {
       const uploaded = imageFile ? await uploadMenuItemImage(imageFile) : null;
       const payload = { name: form.name, category_id: form.category_id, selling_price: Number(form.selling_price), image_url: uploaded?.image_url || form.image_url || null, station_id: form.station_id || null, prep_time_minutes: Number(form.prep_time_minutes), active: form.active };
-      if (editingId) { await updateMenuItem(editingId, payload); toast.success("Đã cập nhật món."); }
-      else { await createMenuItem(payload); toast.success("Đã thêm món vào thực đơn."); }
+      if (editingId) {
+        const updated = await updateMenuItem(editingId, payload);
+        setItems((current) =>
+          current.map((item) => (item.id === editingId ? updated : item)),
+        );
+        toast.success("Đã cập nhật món.");
+      } else {
+        const created = await createMenuItem(payload);
+        setItems((current) => [created, ...current]);
+        toast.success("Đã thêm món vào thực đơn.");
+      }
       closeForm();
-      await load();
     } catch (error) {
       // apiRequest displays the server detail. Keep a failed image upload inside
       // this form handler so Next's development error overlay is never shown.
@@ -665,7 +676,7 @@ export function MenuCatalogPage() {
             <thead><tr>{["Ảnh", "Món", "Danh mục", "Giá bán", "Trạm bếp", "TG chuẩn bị", "Trạng thái", "Thao tác"].map((header) => <th key={header}>{header}</th>)}</tr></thead>
             <tbody>{paginatedMenuItems.map((item) => <tr key={item.id}>
               <td>
-                {resolveMediaUrl(item.image_url) ? <img className="h-12 w-16 rounded-md object-cover" src={resolveMediaUrl(item.image_url) || ""} alt={item.name} /> : <span className="flex h-12 w-16 items-center justify-center rounded-md bg-surface-container-low text-outline"><ImageOff className="h-5 w-5" /></span>}
+                {resolveMediaUrl(item.image_url, { width: 200 }) ? <img className="h-12 w-16 rounded-md object-cover" src={resolveMediaUrl(item.image_url, { width: 200 }) || ""} alt={item.name} loading="lazy" decoding="async" /> : <span className="flex h-12 w-16 items-center justify-center rounded-md bg-surface-container-low text-outline"><ImageOff className="h-5 w-5" /></span>}
               </td>
               <td><span className="inline-flex items-center gap-2 font-extrabold"><UtensilsCrossed className="h-4 w-4 text-primary" />{item.name}</span></td>
               <td className="font-semibold text-on-surface-variant">{item.category}</td>

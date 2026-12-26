@@ -1,6 +1,7 @@
 import { toast } from "react-toastify";
 import { demoUser, type KitchenRole } from "./kitchenflow-data";
 import { API_BASE_URL, resolveMediaUrl } from "../shared/api/config";
+import { compressImageForUpload } from "./imageUpload";
 
 export { API_BASE_URL, resolveMediaUrl } from "../shared/api/config";
 export const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
@@ -1021,13 +1022,76 @@ export function deleteMenuItem(menuItemId: string) {
   }>(`/restaurant-config/menu-items/${menuItemId}`);
 }
 
-export function uploadMenuItemImage(image: File) {
-  const body = new FormData();
-  body.append("image", image);
-  return apiRequest<{ image_url: string }>("/restaurant-config/menu-items/images", {
-    method: "POST",
-    body,
+export interface CloudinaryUploadSignature {
+  cloud_name: string;
+  api_key: string;
+  timestamp: number;
+  folder: string;
+  public_id: string;
+  signature: string;
+  upload_url: string;
+}
+
+export function signMenuItemImageUpload() {
+  return apiPost<CloudinaryUploadSignature>(
+    "/restaurant-config/menu-items/images/sign",
+    {},
+  );
+}
+
+export async function uploadMenuItemImage(image: File) {
+  const prepared = await compressImageForUpload(image, {
+    maxDimension: 1200,
+    quality: 0.85,
   });
+
+  let signature: CloudinaryUploadSignature | null = null;
+  try {
+    signature = await signMenuItemImageUpload();
+  } catch (error) {
+    // Only fall back to legacy server-proxy upload if the sign endpoint is
+    // unavailable (e.g. rolling backend deploy). Propagate auth/503 errors.
+    if (error instanceof ApiError && error.status === 404) {
+      const body = new FormData();
+      body.append("image", prepared);
+      return apiRequest<{ image_url: string }>(
+        "/restaurant-config/menu-items/images",
+        {
+          method: "POST",
+          body,
+        },
+      );
+    }
+    throw error;
+  }
+
+  const form = new FormData();
+  form.append("file", prepared);
+  form.append("api_key", signature.api_key);
+  form.append("timestamp", String(signature.timestamp));
+  form.append("folder", signature.folder);
+  form.append("public_id", signature.public_id);
+  form.append("signature", signature.signature);
+
+  const response = await fetch(signature.upload_url, {
+    method: "POST",
+    body: form,
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | { secure_url?: string; error?: { message?: string } }
+    | null;
+
+  if (!response.ok || !payload?.secure_url) {
+    const message =
+      payload?.error?.message || "Tải ảnh lên Cloudinary thất bại.";
+    toast.error(message);
+    throw new ApiError(response.status || 502, message);
+  }
+
+  return {
+    image_url:
+      resolveMediaUrl(payload.secure_url, { width: 800 }) || payload.secure_url,
+  };
 }
 
 export function listKitchenStations(includeInactive = false) {

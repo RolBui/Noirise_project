@@ -62,7 +62,15 @@ export function Login() {
       description="Đăng nhập bằng tài khoản đã được cấp, hoặc gửi yêu cầu đăng ký quản trị."
       separatorLabel="hoặc đăng nhập bằng tài khoản được cấp"
       cover={
-        <img className="kf-login-cover-image" src="/image/bia1.png" alt="" />
+        <Image
+          src="/image/bia1.webp"
+          alt=""
+          width={1280}
+          height={956}
+          priority
+          sizes="(max-width: 1024px) 100vw, 50vw"
+          className="kf-login-cover-image"
+        />
       }
       topAction={
         <ActionButton

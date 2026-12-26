@@ -11,10 +11,38 @@ describe("API config helpers", () => {
     );
   });
 
-  it("passes through absolute, blob, and data media URLs unchanged", () => {
+  it("optimizes raw Cloudinary upload URLs without double-transforming", () => {
+    expect(
+      resolveMediaUrl(
+        "https://res.cloudinary.com/demo/image/upload/v1700/noirise/menu-items/dish.png",
+      ),
+    ).toBe(
+      "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto,c_limit,w_600/v1700/noirise/menu-items/dish.png",
+    );
+    expect(
+      resolveMediaUrl(
+        "https://res.cloudinary.com/demo/image/upload/noirise/menu-items/dish.png",
+        { width: 200 },
+      ),
+    ).toBe(
+      "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto,c_limit,w_200/noirise/menu-items/dish.png",
+    );
+    expect(
+      resolveMediaUrl(
+        "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto,c_limit,w_800/v1700/dish.webp",
+      ),
+    ).toBe(
+      "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto,c_limit,w_800/v1700/dish.webp",
+    );
+  });
+
+  it("passes through non-upload absolute, blob, and data media URLs unchanged", () => {
     expect(resolveMediaUrl(null)).toBeNull();
     expect(resolveMediaUrl("https://res.cloudinary.com/demo/a.jpg")).toBe(
       "https://res.cloudinary.com/demo/a.jpg",
+    );
+    expect(resolveMediaUrl("https://example.com/image/upload/a.jpg")).toBe(
+      "https://example.com/image/upload/a.jpg",
     );
     expect(resolveMediaUrl("blob:https://rolbui.ap.vn/123")).toBe(
       "blob:https://rolbui.ap.vn/123",

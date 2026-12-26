@@ -19,7 +19,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     maximumFractionDigits: 0,
   }).format(product.price);
 
-  const mediaUrl = resolveMediaUrl(product.image_url);
+  const mediaUrl = resolveMediaUrl(product.image_url, { width: 480 });
 
   return (
     <div
@@ -40,6 +40,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <img
             src={mediaUrl}
             alt={product.name}
+            loading="lazy"
+            decoding="async"
             onError={() => setImgError(true)}
             className="pos-product-card-img"
           />

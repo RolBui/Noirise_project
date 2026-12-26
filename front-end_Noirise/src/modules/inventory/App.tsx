@@ -1547,7 +1547,7 @@ function InventoryLoginScreen({
   return (
     <LoginShell
       cover={
-        <img className="kf-login-cover-image" src="/image/bìa1.png" alt="" />
+        <img className="kf-login-cover-image" src="/image/bia1.webp" alt="" />
       }
       title="Đăng nhập"
       description="Đăng nhập bằng tài khoản đã được cấp, hoặc gửi yêu cầu đăng ký quản trị."

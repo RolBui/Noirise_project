@@ -1499,7 +1499,9 @@ export function MenuManagementPage() {
                   <img
                     src={dish.imageUrl}
                     alt={dish.name}
-                    className="h-11 w-11 rounded-lg object-cover"
+                    loading="lazy"
+                    decoding="async"
+                    className="h-11 w-11 rounded-md object-cover"
                   />
                   <span className="font-extrabold text-on-surface">
                     {dish.name}
